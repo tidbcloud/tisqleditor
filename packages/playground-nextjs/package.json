@@ -31,7 +31,7 @@
     "@tidbcloud/codemirror-extension-sql-autocomplete": "workspace:^",
     "@tidbcloud/codemirror-extension-sql-parser": "workspace:^",
     "@tidbcloud/codemirror-extension-themes": "workspace:^",
-    "@tidbcloud/serverless": "^0.2.0",
+    "@tidbcloud/serverless": "0.2.0",
     "@tidbcloud/tisqleditor-react": "workspace:^",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",

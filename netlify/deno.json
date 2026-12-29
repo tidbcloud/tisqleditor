@@ -1,0 +1,11 @@
+{
+  "importMap": "./import_map.json",
+  "nodeModulesDir": "none",
+  "lock": {
+    "path": "./deno.lock",
+    "frozen": true
+  },
+  "compilerOptions": {
+    "types": ["./edge-runtime.d.ts"]
+  }
+}

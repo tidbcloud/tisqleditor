@@ -1,0 +1,5 @@
+[functions]
+  deno_import_map = "./netlify/import_map.json"
+
+[[plugins]]
+  package = "./netlify/plugins/verify-edge-dependencies"

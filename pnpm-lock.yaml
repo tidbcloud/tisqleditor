@@ -579,7 +579,7 @@ importers:
         specifier: workspace:^
         version: link:../extensions/themes
       '@tidbcloud/serverless':
-        specifier: ^0.2.0
+        specifier: 0.2.0
         version: 0.2.0
       '@tidbcloud/tisqleditor-react':
         specifier: workspace:^

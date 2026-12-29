@@ -1,0 +1,13 @@
+{
+  "package": "@tidbcloud/serverless",
+  "version": "0.2.0",
+  "source": "https://registry.npmjs.org/@tidbcloud/serverless/-/serverless-0.2.0.tgz",
+  "integrity": "sha512-UGmMa9hYeRVcmDjsUE/vNYbsiS4PGHU2M9Y+DFyMUu6gRMxXOfda6rTTnuHQ5OzUsbk6AfV4gtJoEUWvmpBpJw==",
+  "directory": "netlify/vendor/tidbcloud-serverless-0.2.0",
+  "files": {
+    "index.js": "000207f8421a04a96bb3d049c3eb2fb21e0842b2e5c12c21c25bbb3f35512466",
+    "index.d.ts": "cd8a21137ba214b543dca5eea07e420a7f89bfb01ab65488c11edec0aee54c23",
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "package.json": "db14745102eb269eee1b167d71b9448c71a449285c435d8b2ffb8aca54534258"
+  }
+}

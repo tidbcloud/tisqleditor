@@ -1,5 +1,6 @@
 import { apiGuard } from '../../shared/api-security.ts'
-import { connect } from 'https://esm.sh/@tidbcloud/serverless'
+// @deno-types="../vendor/tidbcloud-serverless-0.2.0/index.d.ts"
+import { connect } from '@tidbcloud/serverless'
 import { statementConfiguration } from '../../shared/statement-security.ts'
 import { readSchema } from '../../shared/schema.ts'
 

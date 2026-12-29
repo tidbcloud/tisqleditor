@@ -1,0 +1,3 @@
+
+# Preserve reviewed upstream bytes and integrity hashes.
+netlify/vendor/
