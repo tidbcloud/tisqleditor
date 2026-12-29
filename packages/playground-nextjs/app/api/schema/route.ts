@@ -4,7 +4,7 @@ import { statementConfiguration } from '../../../../../shared/statement-security
 import { readSchema } from '../../../../../shared/schema'
 
 export async function GET(req: Request) {
-  const denied = apiGuard(
+  const denied = await apiGuard(
     req,
     process.env.API_TOKEN ?? process.env.STATEMENT_API_TOKEN,
     'GET'

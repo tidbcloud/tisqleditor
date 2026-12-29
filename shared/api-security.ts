@@ -1,12 +1,17 @@
+import { timingSafeEqualStrings } from './safe-equal.ts'
+
 // Used by middleware and handlers: middleware alone is not an auth boundary.
-export function apiGuard(
+export async function apiGuard(
   request: Request,
   token: string | undefined,
   method?: string
-): Response | undefined {
+): Promise<Response | undefined> {
   if (
     !token?.trim() ||
-    request.headers.get('authorization') !== `Bearer ${token}`
+    !(await timingSafeEqualStrings(
+      request.headers.get('authorization') ?? '',
+      `Bearer ${token}`
+    ))
   ) {
     return Response.json(
       { code: 401, message: 'Unauthorized', msg: 'Unauthorized', data: {} },

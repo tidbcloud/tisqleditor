@@ -74,6 +74,7 @@ export function verifyEdgeDependencies(root = repositoryRoot) {
   for (const path of [
     'netlify/edge-functions/schema.ts',
     'shared/api-security.ts',
+    'shared/safe-equal.ts',
     'shared/statement-security.ts',
     'shared/schema.ts',
     `${manifest.directory}/index.js`

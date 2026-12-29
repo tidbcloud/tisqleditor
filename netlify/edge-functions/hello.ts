@@ -1,6 +1,6 @@
 import { apiGuard } from '../../shared/api-security.ts'
-export default (req: Request) => {
-  const denied = apiGuard(
+export default async (req: Request) => {
+  const denied = await apiGuard(
     req,
     Netlify.env.get('TIDBCLOUD_API_TOKEN') ??
       Netlify.env.get('STATEMENT_API_TOKEN'),

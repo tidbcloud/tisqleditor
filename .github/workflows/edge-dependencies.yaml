@@ -20,4 +20,4 @@ jobs:
       - name: Check frozen offline schema graph
         run: deno check --config netlify/deno.json --frozen --no-remote --no-npm netlify/edge-functions/schema.ts
       - name: Test schema with the vendored driver (no runtime permissions)
-        run: deno test --config netlify/deno.json --frozen --no-remote --no-npm netlify/test/schema.test.ts
+        run: deno test --config netlify/deno.json --frozen --no-remote --no-npm netlify/test/

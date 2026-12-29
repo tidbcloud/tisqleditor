@@ -140,25 +140,27 @@ for (const [platform, names] of [
   })
 }
 
-it('permits valid credentials and rejects whitespace-only configuration', () => {
+it('permits valid credentials and rejects whitespace-only configuration', async () => {
   const request = new Request('http://localhost/api/jobs', {
     headers: { authorization: `Bearer ${token}` }
   })
-  expect(apiGuard(request, token, 'GET')).toBeUndefined()
-  expect(apiGuard(request, '  ')?.status).toBe(401)
+  expect(await apiGuard(request, token, 'GET')).toBeUndefined()
+  expect((await apiGuard(request, '  '))?.status).toBe(401)
 })
 
-it('central Next middleware protects future /api routes', () => {
+it('central Next middleware protects future /api routes', async () => {
   const { middleware, config } = require('../middleware')
   expect(config.matcher).toBe('/api/:path*')
-  expect(middleware(new Request('http://localhost/api/future')).status).toBe(
-    401
-  )
   expect(
-    middleware(
-      new Request('http://localhost/api/future', {
-        headers: { authorization: `Bearer ${token}` }
-      })
+    (await middleware(new Request('http://localhost/api/future'))).status
+  ).toBe(401)
+  expect(
+    (
+      await middleware(
+        new Request('http://localhost/api/future', {
+          headers: { authorization: `Bearer ${token}` }
+        })
+      )
     ).headers.get('x-middleware-next')
   ).toBe('1')
 })

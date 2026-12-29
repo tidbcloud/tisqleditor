@@ -1,3 +1,5 @@
+import { timingSafeEqualStrings } from './safe-equal.ts'
+
 const validDatabase = (name: string) =>
   /^[a-zA-Z0-9_]{1,64}$/.test(name) &&
   !/^(mysql|information_schema|performance_schema|sys|metrics_schema|inspection_schema|lightning_task_info)$/i.test(
@@ -125,9 +127,15 @@ export function validateStatement(
   return { database, sql }
 }
 
-export function statementAuthorized(
+export async function statementAuthorized(
   request: Request,
   token: string | undefined
-): boolean {
-  return !!token && request.headers.get('authorization') === `Bearer ${token}`
+): Promise<boolean> {
+  return (
+    !!token?.trim() &&
+    (await timingSafeEqualStrings(
+      request.headers.get('authorization') ?? '',
+      `Bearer ${token}`
+    ))
+  )
 }

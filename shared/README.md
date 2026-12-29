@@ -7,3 +7,20 @@ The Run action and `/api/statement` endpoint have been removed from both playgro
 Set `STATEMENT_ALLOWED_DATABASES=game,demo` for Next.js and `TIDBCLOUD_STATEMENT_ALLOWED_DATABASES=game,demo` for Netlify (replace these examples with your actual playground database names). This comma-separated allowlist is mandatory when the connection URL has no database path, such as `mysql://name:<PASSWORD>@gateway01.us-east-1.prod.aws.tidbcloud.com/`. Next.js reads `DATABASE_URL`; Netlify reads `TIDBCLOUD_DATABASE_URL`. Neither URL needs a database suffix when the allowlist is set. If no allowlist is supplied, only the database explicitly present in the URL is permitted; a URL without a database fails closed with HTTP 503. Database names are case-sensitive and restricted to 1–64 ASCII letters, digits, or underscores; system databases cannot be allowlisted. Configure these values server-side only. No live database permissions are changed by this code.
 
 For local Next.js development, copy `packages/playground-nextjs/.env.example` to `.env.local` in the same directory and configure `DATABASE_URL`, `STATEMENT_ALLOWED_DATABASES`, and `API_TOKEN`; restart the dev server. Netlify-prefixed environment variables are not used by Next.js. `/api/schema` returns HTTP 503 for missing or invalid configuration and HTTP 502 for database access failures. It reads metadata only for allowlisted databases and does not execute `SHOW DATABASES`. Setting the server token alone does not authenticate browser requests.
+
+Credential comparison is now asynchronous. Both apiGuard and statementAuthorized
+use shared/safe-equal.ts: Web Crypto SHA-256 produces fixed-size digests, a native
+subtle.timingSafeEqual extension is used when present, otherwise all 32 digest
+bytes are compared without an early return. This is one implementation for both
+Next.js Edge and Deno, with no Node-only runtime imports. Every middleware and
+handler must await apiGuard before dispatch, parsing, database or other work.
+Missing/blank configuration still denies access, and existing 401/405 headers and
+bodies are unchanged. Crypto failures propagate instead of authorizing requests.
+
+Tests validate semantics, native-extension selection, failure handling and the
+complete production call inventory. They run the actual Next.js bundled Edge VM
+and Deno Web Crypto without network permissions; they do not perform timing probes
+or make a platform/JIT timing-proof claim. The optional timingSafeEqual extension
+is absent in the locally tested Node 22, Next.js Edge VM and Deno 2.9.10 runtimes;
+the fixed-length comparison path is covered in each. Run the playground API Jest
+suite and `deno test --config netlify/deno.json --frozen --no-remote --no-npm netlify/test/`.

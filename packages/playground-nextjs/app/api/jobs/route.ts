@@ -1,6 +1,6 @@
 import { apiGuard } from '../../../../../shared/api-security'
 export async function GET(req: Request) {
-  const denied = apiGuard(
+  const denied = await apiGuard(
     req,
     process.env.API_TOKEN ?? process.env.STATEMENT_API_TOKEN,
     'GET'

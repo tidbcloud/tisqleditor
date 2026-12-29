@@ -1,3 +1,4 @@
+/** @jest-environment node */
 import { Parser } from 'node-sql-parser'
 import {
   statementConfiguration,
@@ -66,13 +67,17 @@ it('requires an allowlist for a URL without a database', () => {
   }
 })
 
-it('fails closed without valid server credentials', () => {
+it('fails closed without valid server credentials', async () => {
   const request = (authorization?: string) =>
     ({
       headers: { get: () => authorization ?? null }
     }) as unknown as Request
-  expect(statementAuthorized(request(), undefined)).toBe(false)
-  expect(statementAuthorized(request(), 'secret')).toBe(false)
-  expect(statementAuthorized(request('Bearer wrong'), 'secret')).toBe(false)
-  expect(statementAuthorized(request('Bearer secret'), 'secret')).toBe(true)
+  expect(await statementAuthorized(request(), undefined)).toBe(false)
+  expect(await statementAuthorized(request(), 'secret')).toBe(false)
+  expect(await statementAuthorized(request('Bearer wrong'), 'secret')).toBe(
+    false
+  )
+  expect(await statementAuthorized(request('Bearer secret'), 'secret')).toBe(
+    true
+  )
 })

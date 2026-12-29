@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { apiGuard } from '../../shared/api-security'
 
-export function middleware(request: Request) {
-  const denied = apiGuard(
+export async function middleware(request: Request) {
+  const denied = await apiGuard(
     request,
     process.env.API_TOKEN ?? process.env.STATEMENT_API_TOKEN
   )
