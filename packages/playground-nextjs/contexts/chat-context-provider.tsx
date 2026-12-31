@@ -5,8 +5,17 @@ import { ChatReq, EventType } from '@tidbcloud/codemirror-extension-ai-widget'
 
 import { cancelChat, chat2data, refineSql } from '@/api/tidbcloud/chat-api'
 import { ChatContext } from './chat-context'
+import { approveAiRequest } from '../../../shared/ai-consent'
 
 function chat(chatId: string, req: ChatReq) {
+  const origin = window.location.origin
+  if (!approveAiRequest(origin)) {
+    return Promise.resolve({
+      status: 'error' as const,
+      message: 'AI request cancelled; no editor data was sent.',
+      extra: {}
+    })
+  }
   if (req.refContent === '') {
     return chat2data(chatId, {
       database: req.extra?.db ?? '',

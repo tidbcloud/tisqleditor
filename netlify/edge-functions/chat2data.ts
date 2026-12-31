@@ -6,7 +6,14 @@ export default async (req: Request, _context: Context) => {
     req,
     Netlify.env.get('TIDBCLOUD_API_TOKEN') ??
       Netlify.env.get('STATEMENT_API_TOKEN'),
-    'POST'
+    'POST',
+    {
+      allowLocalHttp:
+        Netlify.env.get('CONTEXT') === 'dev' &&
+        Netlify.env.get('API_ALLOW_LOCAL_HTTP') === 'true',
+      trustForwardedProto:
+        Netlify.env.get('API_TRUST_FORWARDED_PROTO') === 'true'
+    }
   )
   if (denied) return denied
 

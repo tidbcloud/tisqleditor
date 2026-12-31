@@ -3,7 +3,13 @@ export async function GET(req: Request) {
   const denied = await apiGuard(
     req,
     process.env.API_TOKEN ?? process.env.STATEMENT_API_TOKEN,
-    'GET'
+    'GET',
+    {
+      allowLocalHttp:
+        process.env.NODE_ENV === 'development' &&
+        process.env.API_ALLOW_LOCAL_HTTP === 'true',
+      trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
+    }
   )
   if (denied) return denied
 

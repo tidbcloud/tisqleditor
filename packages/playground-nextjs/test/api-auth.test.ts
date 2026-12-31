@@ -56,7 +56,7 @@ for (const [platform, names] of [
           ? edgeHandler(name)
           : require(`../app/api/${name}/route`)[method]
       const res = await handler(
-        new Request(`http://localhost/api/${name}?job_id=mock-chat2data`, {
+        new Request(`https://localhost/api/${name}?job_id=mock-chat2data`, {
           method,
           headers: { authorization: `Bearer ${token}` },
           ...(method === 'POST'
@@ -90,7 +90,7 @@ for (const [platform, names] of [
           'Bearer wrong',
           'Basic private-test-token'
         ]) {
-          const req = new Request(`http://localhost/api/${name}`, {
+          const req = new Request(`https://localhost/api/${name}`, {
             method,
             headers: auth ? { authorization: auth } : {}
           })
@@ -104,7 +104,7 @@ for (const [platform, names] of [
         expect(
           (
             await handler(
-              new Request(`http://localhost/api/${name}`, {
+              new Request(`https://localhost/api/${name}`, {
                 method,
                 headers: { authorization: `Bearer ${token}` }
               }),
@@ -126,7 +126,7 @@ for (const [platform, names] of [
             ? edgeHandler(name)
             : require(`../app/api/${name}/route`)[method]
         const res = await handler(
-          new Request(`http://localhost/api/${name}`, {
+          new Request(`https://localhost/api/${name}`, {
             method: 'DELETE',
             headers: { authorization: `Bearer ${token}` }
           }),
@@ -141,7 +141,7 @@ for (const [platform, names] of [
 }
 
 it('permits valid credentials and rejects whitespace-only configuration', async () => {
-  const request = new Request('http://localhost/api/jobs', {
+  const request = new Request('https://localhost/api/jobs', {
     headers: { authorization: `Bearer ${token}` }
   })
   expect(await apiGuard(request, token, 'GET')).toBeUndefined()
@@ -152,12 +152,12 @@ it('central Next middleware protects future /api routes', async () => {
   const { middleware, config } = require('../middleware')
   expect(config.matcher).toBe('/api/:path*')
   expect(
-    (await middleware(new Request('http://localhost/api/future'))).status
+    (await middleware(new Request('https://localhost/api/future'))).status
   ).toBe(401)
   expect(
     (
       await middleware(
-        new Request('http://localhost/api/future', {
+        new Request('https://localhost/api/future', {
           headers: { authorization: `Bearer ${token}` }
         })
       )
@@ -169,13 +169,13 @@ it('Netlify middleware blocks dispatch or continues only with valid credentials'
   const handler = edgeHandler('api-auth')
   const context = { next: jest.fn(async () => new Response('ok')) }
   expect(
-    (await handler(new Request('http://localhost/api/future'), context)).status
+    (await handler(new Request('https://localhost/api/future'), context)).status
   ).toBe(401)
   expect(context.next).not.toHaveBeenCalled()
   expect(
     (
       await handler(
-        new Request('http://localhost/api/future', {
+        new Request('https://localhost/api/future', {
           headers: { authorization: `Bearer ${token}` }
         }),
         context
@@ -183,4 +183,87 @@ it('Netlify middleware blocks dispatch or continues only with valid credentials'
     ).status
   ).toBe(200)
   expect(context.next).toHaveBeenCalledTimes(1)
+  expect(
+    (
+      await handler(new Request('http://example.test/api/future'), context)
+    ).headers.get('strict-transport-security')
+  ).toBe('max-age=31536000; includeSubDomains')
+})
+
+it('rejects HTTP before reading credentials and ignores untrusted forwarded headers', async () => {
+  const req = new Request('http://example.test/api/jobs', {
+    headers: { authorization: `Bearer ${token}`, 'x-forwarded-proto': 'https' }
+  })
+  const headers = jest.spyOn(req.headers, 'get')
+  expect((await apiGuard(req, token))?.status).toBe(403)
+  expect(headers).not.toHaveBeenCalledWith('authorization')
+  expect(
+    await apiGuard(req, token, undefined, { trustForwardedProto: true })
+  ).toBeUndefined()
+  for (const value of ['http', 'https,http', 'HTTPS', '']) {
+    req.headers.set('x-forwarded-proto', value)
+    expect(
+      (await apiGuard(req, token, undefined, { trustForwardedProto: true }))
+        ?.status
+    ).toBe(403)
+  }
+  expect(
+    (await apiGuard(req, token, undefined, { allowLocalHttp: true }))?.status
+  ).toBe(403)
+  const local = new Request('http://127.0.0.1/api/jobs', {
+    headers: { authorization: `Bearer ${token}` }
+  })
+  expect((await apiGuard(local, token))?.status).toBe(403)
+  expect(
+    await apiGuard(local, token, undefined, { allowLocalHttp: true })
+  ).toBeUndefined()
+})
+
+it('every direct handler rejects public HTTP before parsing or database access', async () => {
+  for (const [platform, names] of [
+    ['next', nextRoutes],
+    ['edge', edgeRoutes]
+  ] as const) {
+    for (const name of names) {
+      const method = ['schema', 'jobs', 'job-status', 'hello'].includes(name)
+        ? 'GET'
+        : 'POST'
+      const handler =
+        platform === 'edge'
+          ? edgeHandler(name)
+          : require(`../app/api/${name}/route`)[method]
+      const req = new Request(`http://example.test/api/${name}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          'x-forwarded-proto': 'https'
+        }
+      })
+      const json = jest.spyOn(req, 'json')
+      expect((await handler(req, {})).status).toBe(403)
+      expect(json).not.toHaveBeenCalled()
+    }
+  }
+  expect(connect).not.toHaveBeenCalled()
+})
+
+it('production cannot enable the local HTTP exception', async () => {
+  const previous = process.env.NODE_ENV
+  Object.assign(process.env, { NODE_ENV: 'production' })
+  process.env.API_ALLOW_LOCAL_HTTP = 'true'
+  try {
+    const handler = require('../app/api/jobs/route').GET
+    expect(
+      (
+        await handler(
+          new Request('http://localhost/api/jobs', {
+            headers: { authorization: `Bearer ${token}` }
+          })
+        )
+      ).status
+    ).toBe(403)
+  } finally {
+    Object.assign(process.env, { NODE_ENV: previous })
+    delete process.env.API_ALLOW_LOCAL_HTTP
+  }
 })

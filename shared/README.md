@@ -1,4 +1,4 @@
-All Next.js and Netlify `/api/*` endpoints require `Authorization: Bearer <token>`, including schema, mock jobs/chat/refinement, and Netlify hello. Configure `API_TOKEN` for Next.js and `TIDBCLOUD_API_TOKEN` for Netlify. If the new variable is absent, the legacy `STATEMENT_API_TOKEN` is accepted for compatibility; an explicitly empty new variable disables access. Missing or invalid credentials return HTTP 401 before handler work. Keep tokens server-side and use HTTPS in deployed environments. Browser playground calls currently do not supply credentials: setting the server token alone does not enable the UI. An authenticated integration must supply the Authorization header; never embed the server token in public frontend environment variables or bundles.
+All Next.js and Netlify `/api/*` endpoints require `Authorization: Bearer <token>`, including schema, mock jobs/chat/refinement, and Netlify hello. Configure `API_TOKEN` for Next.js and `TIDBCLOUD_API_TOKEN` for Netlify. If the new variable is absent, the legacy `STATEMENT_API_TOKEN` is accepted for compatibility; an explicitly empty new variable disables access. Missing or invalid credentials return HTTP 401 before handler work. Keep tokens server-side. The shared guard now rejects non-HTTPS requests with HTTP 403 before reading Authorization. Browser playground calls currently do not supply credentials: setting the server token alone does not enable the UI. An authenticated integration must supply the Authorization header; never embed the server token in public frontend environment variables or bundles.
 
 Both deployments enforce the shared guard in central `/api/*` middleware and again in every handler. Schema, jobs, and hello accept GET only; chat2data and refinement accept POST only. Authenticated requests using other methods return 405 with an Allow header. Next.js also enforces exported method dispatch. Responses crossing middleware have `Cache-Control: no-store` so authenticated data is not publicly cached. The AI and job endpoints remain local mocks and do not use Chat2Query credentials.
 
@@ -24,3 +24,53 @@ or make a platform/JIT timing-proof claim. The optional timingSafeEqual extensio
 is absent in the locally tested Node 22, Next.js Edge VM and Deno 2.9.10 runtimes;
 the fixed-length comparison path is covered in each. Run the playground API Jest
 suite and `deno test --config netlify/deno.json --frozen --no-remote --no-npm netlify/test/`.
+
+## Transport policy and local development
+
+Every handler and central middleware enforces HTTPS, including direct handler calls.
+By default the guard uses the request URL protocol and ignores X-Forwarded-Proto.
+Set server-only API_TRUST_FORWARDED_PROTO=true only when a trusted gateway strips
+client-supplied X-Forwarded-Proto and overwrites it with the original transport.
+Never expose the application directly when enabling that setting. Only the exact
+value `https` is accepted; HTTP, lists and malformed values are rejected. The gateway
+must also redirect/reject HTTP before credentials reach it: application rejection
+cannot recover a token already transmitted over HTTP.
+
+For explicit local HTTP development set API_ALLOW_LOCAL_HTTP=true. This exemption
+only works for loopback URLs and Next.js NODE_ENV=development or Netlify CONTEXT=dev;
+it does not enable public HTTP. Next.js emits HSTS for all routes and Netlify API
+middleware emits it for allowed and rejected responses (one year, includeSubDomains,
+no preload requested by this code).
+
+Vite defaults to http://127.0.0.1:8888 (run a local Netlify dev backend separately).
+Set VITE_API_PROXY_TARGET to an explicit origin to override it; remote targets must
+use HTTPS. No credentials, paths, queries or fragments are allowed in the target.
+The dev server prints the actual target, and the browser uses that same origin for
+AI consent. Both playgrounds ask before sending database/question or selected
+SQL/feedback to a non-loopback origin; declining sends no AI request. Consent lasts
+only until page reload and is scoped to the destination origin. Production uses
+the page origin. Any additional deployment-side proxy or onward AI provider must
+be disclosed and reviewed by its operator; the browser cannot discover these.
+
+Deployment verification (2026-12-31): a credential-free HEAD request to
+http://tisqleditor-playground.netlify.app returned 301 to HTTPS; the HTTPS root
+returned 200 with HSTS max-age=31536000; includeSubDomains; preload from Netlify.
+This observation covers that public root only, not every deployment or API route.
+Repository evidence does not establish who controls the Netlify site or its logging
+and retention policies. Operators must verify ownership, access, SQL/prompt logging,
+retention and deletion with the site administrator before approving remote use.
+
+## Token rotation / revocation
+
+Generate a fresh high-entropy token outside the repository using your secret manager.
+Replace API_TOKEN (Next.js) or TIDBCLOUD_API_TOKEN (Netlify) in the deployment secret
+settings; update every authenticated integration through its secret store and
+redeploy/restart all instances. Remove the legacy STATEMENT_API_TOKEN as part of
+rotation so deleting the new variable cannot reactivate an old credential. To
+revoke immediately, explicitly set the primary variable to an empty value (do not
+just delete it), redeploy/restart all instances, then verify access is denied.
+For rotation verify the old token returns 401 and the replacement succeeds over
+HTTPS on every endpoint/deployment. Do not paste tokens in issues, logs, browser
+env variables or commands saved in shell history. Review access logs for suspected
+exposure and follow the operator's incident procedure. No live tokens were rotated
+by this repository change.
