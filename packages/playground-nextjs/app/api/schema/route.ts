@@ -1,3 +1,4 @@
+import { audit, auditContext, auditResponse } from '../../../../../shared/audit'
 import {
   apiGuard,
   authorizedDatabases
@@ -7,6 +8,11 @@ import { statementConfiguration } from '../../../../../shared/statement-security
 import { readSchema } from '../../../../../shared/schema'
 
 export async function GET(req: Request) {
+  auditContext(req, {
+    trustForwardedFor: process.env.API_TRUST_CLIENT_IP_HEADER === 'true'
+  })
+  const respond = (...args: Parameters<typeof Response.json>) =>
+    auditResponse(req, Response.json(...args))
   const denied = await apiGuard(req, process.env.API_CLIENTS, 'GET', {
     endpoint: 'schema',
     allowLocalHttp:
@@ -14,7 +20,7 @@ export async function GET(req: Request) {
       process.env.API_ALLOW_LOCAL_HTTP === 'true',
     trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
   })
-  if (denied) return denied
+  if (denied) return auditResponse(req, denied)
 
   let configuration: ReturnType<typeof statementConfiguration>
   try {
@@ -22,8 +28,13 @@ export async function GET(req: Request) {
       process.env.DATABASE_URL,
       process.env.STATEMENT_ALLOWED_DATABASES
     )
-  } catch {
-    return Response.json(
+  } catch (error) {
+    audit(req, 'config_error', {
+      status: 503,
+      reason: 'schema_config_invalid',
+      error
+    })
+    return respond(
       {
         code: 503,
         message: 'Database URL or database allowlist is missing or invalid',
@@ -34,7 +45,12 @@ export async function GET(req: Request) {
   }
   configuration.databases = authorizedDatabases(req, configuration.databases)
   if (!configuration.databases.length) {
-    return Response.json(
+    audit(req, 'access_denied', {
+      status: 403,
+      reason: 'database_forbidden',
+      databases: []
+    })
+    return respond(
       { code: 403, message: 'Forbidden', data: {} },
       { status: 403, headers: { 'cache-control': 'no-store' } }
     )
@@ -48,13 +64,23 @@ export async function GET(req: Request) {
       async (sql, params) =>
         (await conn.execute(sql, params)) as Record<string, any>[]
     )
-    return Response.json(
+    audit(req, 'privileged_read', {
+      status: 200,
+      databases: configuration.databases
+    })
+    return respond(
       { code: 200, message: 'ok', data: schema },
       { headers: { 'cache-control': 'no-store' } }
     )
-  } catch {
+  } catch (error) {
+    audit(req, 'db_error', {
+      status: 502,
+      reason: 'schema_read_failed',
+      databases: configuration.databases,
+      error
+    })
     // Do not expose connection strings or driver errors to unauthenticated clients.
-    return Response.json(
+    return respond(
       {
         code: 502,
         message:

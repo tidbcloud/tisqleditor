@@ -1,5 +1,13 @@
+import {
+  auditContext,
+  auditJson,
+  auditResponse
+} from '../../../../../shared/audit'
 import { apiGuard } from '../../../../../shared/api-security'
 export async function POST(req: Request) {
+  auditContext(req, {
+    trustForwardedFor: process.env.API_TRUST_CLIENT_IP_HEADER === 'true'
+  })
   const denied = await apiGuard(req, process.env.API_CLIENTS, 'POST', {
     endpoint: 'refine',
     allowLocalHttp:
@@ -7,7 +15,7 @@ export async function POST(req: Request) {
       process.env.API_ALLOW_LOCAL_HTTP === 'true',
     trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
   })
-  if (denied) return denied
+  if (denied) return auditResponse(req, denied)
 
   const body = await req.json().catch(() => null)
   if (
@@ -16,7 +24,8 @@ export async function POST(req: Request) {
     typeof body?.sql !== 'string' ||
     !body.sql.trim()
   ) {
-    return Response.json(
+    return auditJson(
+      req,
       {
         code: 400,
         msg: 'bad request, database or sql should not empty.',
@@ -27,7 +36,7 @@ export async function POST(req: Request) {
   }
 
   // The job ID selects a fixed local result in /api/jobs.
-  return Response.json({
+  return auditJson(req, {
     code: 200,
     msg: '',
     result: {

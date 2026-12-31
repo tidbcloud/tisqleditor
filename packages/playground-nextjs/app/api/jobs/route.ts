@@ -1,5 +1,13 @@
+import {
+  auditContext,
+  auditJson,
+  auditResponse
+} from '../../../../../shared/audit'
 import { apiGuard } from '../../../../../shared/api-security'
 export async function GET(req: Request) {
+  auditContext(req, {
+    trustForwardedFor: process.env.API_TRUST_CLIENT_IP_HEADER === 'true'
+  })
   const denied = await apiGuard(req, process.env.API_CLIENTS, 'GET', {
     endpoint: 'jobs',
     allowLocalHttp:
@@ -7,18 +15,20 @@ export async function GET(req: Request) {
       process.env.API_ALLOW_LOCAL_HTTP === 'true',
     trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
   })
-  if (denied) return denied
+  if (denied) return auditResponse(req, denied)
 
   const jobId = new URL(req.url).searchParams.get('job_id')
   if (!jobId) {
-    return Response.json(
+    return auditJson(
+      req,
       { code: 400, msg: 'bad request, job_id is empty', data: {} },
       { status: 400 }
     )
   }
 
   if (jobId !== 'mock-chat2data' && jobId !== 'mock-refine-sql') {
-    return Response.json(
+    return auditJson(
+      req,
       { code: 404, msg: 'Mock job not found', data: {} },
       { status: 404 }
     )
@@ -37,7 +47,7 @@ export async function GET(req: Request) {
           sql_error: null
         }
 
-  return Response.json({
+  return auditJson(req, {
     code: 200,
     msg: '',
     result: {

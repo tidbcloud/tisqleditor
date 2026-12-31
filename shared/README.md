@@ -126,3 +126,78 @@ access receives 403. No live deployment credentials are changed by repository ed
 Never paste tokens in issues, logs, frontend env variables or shell history. Do not
 log the client configuration or Authorization header. Review access logs for suspected
 exposure and follow the operator's incident procedure.
+
+## Security audit logs
+
+Both deployments emit one JSON object per `console.info` call with
+`log_type=security_audit`. The shared Web API logger records `event`, UTC
+`timestamp`, `request_id`, normalized HTTP `method` and `path`, `source_ip` with
+its provenance, a `user_agent` family, authenticated `client_id`, `status`,
+`reason`, and monotonic `duration_ms`. Supported events include `auth_failed`,
+`method_not_allowed`, `access_denied`, `invalid_request`, `config_error`,
+`db_error`, `privileged_read`, `access`, and `gateway_error`.
+
+The actor is the configured client identity, never a caller-provided identity
+header. When a Bearer credential is present on HTTPS, logs include only the first
+8 bytes (16 hex characters) of its SHA-256 digest as `token_fingerprint`, for
+correlating failed attempts and credential rotation. A fingerprint is not an
+identity or an authorization decision. Missing/non-Bearer/oversized headers have
+no fingerprint; a hashing failure leaves it absent. HTTP rejection does not read
+Authorization at all. Use high-entropy credentials because hashing a low-entropy
+secret does not prevent guessing it. Fingerprints and client/IP metadata are
+sensitive operational data and require access controls and a retention policy.
+
+No token, Authorization header, client config, connection string, database
+password, request body, query string, SQL, or returned schema content is logged.
+Known API paths are enumerated; unknown paths become `/api/[unrecognized]`.
+User-Agent is reduced to a family rather than copying attacker-controlled text.
+Error logging deliberately does not copy arbitrary `err.message` or `err.stack`:
+these can include all of the above. `auditError` retains catalogued configuration
+messages, allowlisted connection/driver error codes, and redacted stack positions
+(up to 8 frames without function names or source paths). Other messages become
+`Operation failed (details redacted)`. Unknown exception objects are classified
+without serialization. This is a field allowlist, not a regex scrubber that might
+miss an unfamiliar credential format. Configuration failures cannot safely
+identify a target database and omit that field; successful schema reads and
+schema driver failures record only the already-authorized database names.
+
+Each gateway forwards a validated UUID `X-Request-ID` or generates a fresh UUID;
+the same ID is returned in response headers and included in handler audit events.
+Caller-supplied IDs are correlation hints, not trusted identity. Netlify uses
+`context.ip` and records the final `context.next(request)` response status.
+Next.js middleware logs `phase=forwarded,status=null` on continuation: it cannot
+observe the final route response. Each Next.js API handler logs `phase=handler` with
+its actual status and the same request ID, including direct handler invocation.
+Rejected gateway requests log their actual status. Durations are per request
+stage, not a fabricated end-to-end latency. Gateway and handler audit records
+are separate events, not duplicate privileged-read counts.
+
+Next.js reports IP as unavailable by default. Enable the server-only
+`API_TRUST_CLIENT_IP_HEADER=true` only behind a gateway that removes client-supplied
+X-Forwarded-For and supplies the actual client address first. This is independent
+of the HTTPS proxy trust setting. Invalid IP strings are omitted. Netlify uses
+the platform Context address rather than trusting arbitrary forwarding headers.
+A failing console sink does not change API authorization or response semantics;
+platform ingestion failures must therefore be monitored outside the application.
+
+Validation and deployment acceptance:
+
+- Jest captures structured output from both actual handler implementations and
+  gateway adapters; a dedicated test captures output inside Next.js's bundled
+  Edge VM. It checks denial reasons, status/ID propagation, successful reads,
+  config/driver failures, credential redaction, and a failing console sink.
+- `deno test --config netlify/deno.json --frozen --no-remote --no-npm netlify/test/`
+  includes a Deno console-output audit test. This requires a local Deno runtime.
+- Local runtime output is not proof of hosted log delivery. After deploying, use
+  each deployment's protected test client to make a missing/wrong-token request
+  (401), a wrong-method request (405), and an allowed schema request (200).
+  On an isolated staging deployment also test invalid DB config (503) and a
+  simulated DB outage (502); never break production DB settings for a log test.
+- Record the response X-Request-ID values, then find the corresponding JSON
+  records in both the hosting function/Edge log viewer and any configured log
+  drain. Confirm the actor, event, status and database fields, as well as absence
+  of credentials, request body/query and schema output. Restrict access, set
+  retention/deletion, and configure alerts on repeated auth failures and DB errors.
+- This repository change does not deploy or have access to the hosted log viewer,
+  drain settings or retention policies. Hosted ingestion remains an operator
+  acceptance step; do not claim the production blind spot closed until it passes.

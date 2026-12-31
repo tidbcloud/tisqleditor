@@ -1,3 +1,4 @@
+import { audit, auditActor, auditContext } from './audit.ts'
 import { timingSafeEqualStrings } from './safe-equal.ts'
 
 export type Permission =
@@ -123,6 +124,31 @@ export async function apiGuard(
     endpoint?: Endpoint
   } = {}
 ): Promise<Response | undefined> {
+  const state = auditContext(request)
+  const requestId = state.requestId
+  delete state.clientId
+  delete state.fingerprint
+  principals.delete(request)
+  const reject = (
+    status: number,
+    message: string,
+    reason: NonNullable<Parameters<typeof audit>[2]>['reason']
+  ) => {
+    audit(
+      request,
+      status === 401
+        ? 'auth_failed'
+        : status === 405
+          ? 'method_not_allowed'
+          : status === 400
+            ? 'invalid_request'
+            : 'access_denied',
+      { status, reason }
+    )
+    const response = denial(status, message)
+    response.headers.set('x-request-id', requestId)
+    return response
+  }
   const url = new URL(request.url)
   const forwarded = request.headers.get('x-forwarded-proto')
   // Opt in only behind a gateway that strips and overwrites this header.
@@ -137,35 +163,32 @@ export async function apiGuard(
     url.protocol === 'http:' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (protocol !== 'https:' && !localHttp) {
-    return Response.json(
-      { code: 403, message: 'HTTPS required', msg: 'HTTPS required', data: {} },
-      { status: 403, headers: { 'cache-control': 'no-store' } }
-    )
+    return reject(403, 'HTTPS required', 'https_required')
   }
   // Reauthenticate each invocation; no caller-controlled identity headers or legacy token fallback.
-  principals.delete(request)
   const authorization = request.headers.get('authorization') ?? ''
   let client: Client | undefined
-  for (const candidate of clientsFrom(configuration)) {
+  const clients = clientsFrom(configuration)
+  for (const candidate of clients) {
     if (
       await timingSafeEqualStrings(authorization, `Bearer ${candidate.token}`)
     )
       client = candidate
   }
-  if (!client) return denial(401, 'Unauthorized')
-  if (method && request.method !== method) {
-    return Response.json(
-      {
-        code: 405,
-        message: 'Method not allowed',
-        msg: 'Method not allowed',
-        data: {}
-      },
-      { status: 405, headers: { Allow: method, 'cache-control': 'no-store' } }
+  await auditActor(request, authorization, client?.id)
+  if (!client)
+    return reject(
+      401,
+      'Unauthorized',
+      clients.length ? 'credentials_rejected' : 'client_config_invalid'
     )
+  if (method && request.method !== method) {
+    const response = reject(405, 'Method not allowed', 'method_mismatch')
+    response.headers.set('allow', method)
+    return response
   }
   const endpoint = transport.endpoint ?? endpointFor(url.pathname)
-  if (!endpoint) return denial(403, 'Forbidden')
+  if (!endpoint) return reject(403, 'Forbidden', 'endpoint_unconfigured')
   const required: Record<Endpoint, Permission> = {
     schema: 'schema:read',
     chat: 'chat:create',
@@ -174,11 +197,11 @@ export async function apiGuard(
     hello: 'hello:read'
   }
   if (!client.scopes.includes(required[endpoint]))
-    return denial(403, 'Forbidden')
+    return reject(403, 'Forbidden', 'scope_missing')
   const expectedMethod =
     endpoint === 'chat' || endpoint === 'refine' ? 'POST' : 'GET'
   if (request.method !== expectedMethod) {
-    const response = denial(405, 'Method not allowed')
+    const response = reject(405, 'Method not allowed', 'method_mismatch')
     response.headers.set('allow', expectedMethod)
     return response
   }
@@ -188,17 +211,17 @@ export async function apiGuard(
       .json()
       .catch(() => null)
     if (!body || typeof body.database !== 'string')
-      return denial(400, 'Database is required')
+      return reject(400, 'Database is required', 'database_missing')
     if (!client.databases.includes(body.database))
-      return denial(403, 'Forbidden')
+      return reject(403, 'Forbidden', 'database_forbidden')
   }
   if (endpoint === 'jobs') {
     // These IDs return fixed demo data, not persisted user jobs. Match the originating capability.
     const job = url.searchParams.get('job_id')
     if (job === 'mock-chat2data' && !client.scopes.includes('chat:create'))
-      return denial(403, 'Forbidden')
+      return reject(403, 'Forbidden', 'scope_missing')
     if (job === 'mock-refine-sql' && !client.scopes.includes('sql:refine'))
-      return denial(403, 'Forbidden')
+      return reject(403, 'Forbidden', 'scope_missing')
   }
   principals.set(request, client)
 }

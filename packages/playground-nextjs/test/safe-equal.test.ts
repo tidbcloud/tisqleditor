@@ -1,7 +1,11 @@
 /** @jest-environment node */
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { timingSafeEqual as nativeEqual, webcrypto } from 'node:crypto'
+import {
+  timingSafeEqual as nativeEqual,
+  webcrypto,
+  randomUUID
+} from 'node:crypto'
 import {
   transpileModule,
   ModuleKind,
@@ -54,6 +58,7 @@ it('delegates fixed-size digests to the native extension when one is available',
   Object.defineProperty(globalThis, 'crypto', {
     configurable: true,
     value: {
+      randomUUID,
       subtle: {
         digest: webcrypto.subtle.digest.bind(webcrypto.subtle),
         timingSafeEqual: equal
@@ -69,6 +74,7 @@ it('does not permit authentication if a crypto operation fails', async () => {
   Object.defineProperty(globalThis, 'crypto', {
     configurable: true,
     value: {
+      randomUUID,
       subtle: {
         digest: async () => {
           throw new Error('test crypto failure')
@@ -85,6 +91,7 @@ it('does not permit authentication if a crypto operation fails', async () => {
   Object.defineProperty(globalThis, 'crypto', {
     configurable: true,
     value: {
+      randomUUID,
       subtle: { digest: async () => new ArrayBuffer(0) }
     }
   })
@@ -106,7 +113,9 @@ it('runs guard and comparison in the actual Next.js bundled Edge VM', async () =
       .outputText.replace(/^import[^\n]+\n/gm, '')
       .replace(/export (async )?function/g, '$1function')
   runtime.evaluate(
-    plainScript('shared/safe-equal.ts') +
+    plainScript('shared/audit.ts') +
+      '\n' +
+      plainScript('shared/safe-equal.ts') +
       '\n' +
       plainScript('shared/api-security.ts')
   )
