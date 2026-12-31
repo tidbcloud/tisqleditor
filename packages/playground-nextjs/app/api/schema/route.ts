@@ -1,20 +1,19 @@
-import { apiGuard } from '../../../../../shared/api-security'
+import {
+  apiGuard,
+  authorizedDatabases
+} from '../../../../../shared/api-security'
 import { connect } from '@tidbcloud/serverless'
 import { statementConfiguration } from '../../../../../shared/statement-security'
 import { readSchema } from '../../../../../shared/schema'
 
 export async function GET(req: Request) {
-  const denied = await apiGuard(
-    req,
-    process.env.API_TOKEN ?? process.env.STATEMENT_API_TOKEN,
-    'GET',
-    {
-      allowLocalHttp:
-        process.env.NODE_ENV === 'development' &&
-        process.env.API_ALLOW_LOCAL_HTTP === 'true',
-      trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
-    }
-  )
+  const denied = await apiGuard(req, process.env.API_CLIENTS, 'GET', {
+    endpoint: 'schema',
+    allowLocalHttp:
+      process.env.NODE_ENV === 'development' &&
+      process.env.API_ALLOW_LOCAL_HTTP === 'true',
+    trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
+  })
   if (denied) return denied
 
   let configuration: ReturnType<typeof statementConfiguration>
@@ -31,6 +30,13 @@ export async function GET(req: Request) {
         data: {}
       },
       { status: 503 }
+    )
+  }
+  configuration.databases = authorizedDatabases(req, configuration.databases)
+  if (!configuration.databases.length) {
+    return Response.json(
+      { code: 403, message: 'Forbidden', data: {} },
+      { status: 403, headers: { 'cache-control': 'no-store' } }
     )
   }
   try {

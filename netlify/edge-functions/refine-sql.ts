@@ -4,10 +4,10 @@ import type { Config, Context } from '@netlify/edge-functions'
 export default async (req: Request, _context: Context) => {
   const denied = await apiGuard(
     req,
-    Netlify.env.get('TIDBCLOUD_API_TOKEN') ??
-      Netlify.env.get('STATEMENT_API_TOKEN'),
+    Netlify.env.get('TIDBCLOUD_API_CLIENTS'),
     'POST',
     {
+      endpoint: 'refine',
       allowLocalHttp:
         Netlify.env.get('CONTEXT') === 'dev' &&
         Netlify.env.get('API_ALLOW_LOCAL_HTTP') === 'true',

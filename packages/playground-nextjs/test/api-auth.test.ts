@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { transpileModule, ModuleKind } from 'typescript'
 import { Parser } from 'node-sql-parser'
+import { clientConfiguration } from '../../../shared/test/client-fixture'
 import { apiGuard } from '../../../shared/api-security'
 
 jest.mock('@tidbcloud/serverless', () => ({ connect: jest.fn() }))
@@ -28,7 +29,7 @@ function edgeHandler(name: string) {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  process.env.API_TOKEN = token
+  process.env.API_CLIENTS = clientConfiguration(token)
   delete process.env.STATEMENT_API_TOKEN
   Object.assign(globalThis, {
     Netlify: {
@@ -100,7 +101,7 @@ for (const [platform, names] of [
           expect(res.headers.get('cache-control')).toBe('no-store')
           expect(json).not.toHaveBeenCalled()
         }
-        delete process.env.API_TOKEN
+        delete process.env.API_CLIENTS
         expect(
           (
             await handler(
@@ -144,20 +145,22 @@ it('permits valid credentials and rejects whitespace-only configuration', async 
   const request = new Request('https://localhost/api/jobs', {
     headers: { authorization: `Bearer ${token}` }
   })
-  expect(await apiGuard(request, token, 'GET')).toBeUndefined()
+  expect(
+    await apiGuard(request, clientConfiguration(token), 'GET')
+  ).toBeUndefined()
   expect((await apiGuard(request, '  '))?.status).toBe(401)
 })
 
-it('central Next middleware protects future /api routes', async () => {
+it('central Next middleware enforces endpoint permissions', async () => {
   const { middleware, config } = require('../middleware')
   expect(config.matcher).toBe('/api/:path*')
   expect(
-    (await middleware(new Request('https://localhost/api/future'))).status
+    (await middleware(new Request('https://localhost/api/schema'))).status
   ).toBe(401)
   expect(
     (
       await middleware(
-        new Request('https://localhost/api/future', {
+        new Request('https://localhost/api/schema', {
           headers: { authorization: `Bearer ${token}` }
         })
       )
@@ -169,13 +172,13 @@ it('Netlify middleware blocks dispatch or continues only with valid credentials'
   const handler = edgeHandler('api-auth')
   const context = { next: jest.fn(async () => new Response('ok')) }
   expect(
-    (await handler(new Request('https://localhost/api/future'), context)).status
+    (await handler(new Request('https://localhost/api/schema'), context)).status
   ).toBe(401)
   expect(context.next).not.toHaveBeenCalled()
   expect(
     (
       await handler(
-        new Request('https://localhost/api/future', {
+        new Request('https://localhost/api/schema', {
           headers: { authorization: `Bearer ${token}` }
         }),
         context
@@ -185,7 +188,7 @@ it('Netlify middleware blocks dispatch or continues only with valid credentials'
   expect(context.next).toHaveBeenCalledTimes(1)
   expect(
     (
-      await handler(new Request('http://example.test/api/future'), context)
+      await handler(new Request('http://example.test/api/schema'), context)
     ).headers.get('strict-transport-security')
   ).toBe('max-age=31536000; includeSubDomains')
 })
@@ -195,27 +198,38 @@ it('rejects HTTP before reading credentials and ignores untrusted forwarded head
     headers: { authorization: `Bearer ${token}`, 'x-forwarded-proto': 'https' }
   })
   const headers = jest.spyOn(req.headers, 'get')
-  expect((await apiGuard(req, token))?.status).toBe(403)
+  expect((await apiGuard(req, clientConfiguration(token)))?.status).toBe(403)
   expect(headers).not.toHaveBeenCalledWith('authorization')
   expect(
-    await apiGuard(req, token, undefined, { trustForwardedProto: true })
+    await apiGuard(req, clientConfiguration(token), undefined, {
+      trustForwardedProto: true
+    })
   ).toBeUndefined()
   for (const value of ['http', 'https,http', 'HTTPS', '']) {
     req.headers.set('x-forwarded-proto', value)
     expect(
-      (await apiGuard(req, token, undefined, { trustForwardedProto: true }))
-        ?.status
+      (
+        await apiGuard(req, clientConfiguration(token), undefined, {
+          trustForwardedProto: true
+        })
+      )?.status
     ).toBe(403)
   }
   expect(
-    (await apiGuard(req, token, undefined, { allowLocalHttp: true }))?.status
+    (
+      await apiGuard(req, clientConfiguration(token), undefined, {
+        allowLocalHttp: true
+      })
+    )?.status
   ).toBe(403)
   const local = new Request('http://127.0.0.1/api/jobs', {
     headers: { authorization: `Bearer ${token}` }
   })
-  expect((await apiGuard(local, token))?.status).toBe(403)
+  expect((await apiGuard(local, clientConfiguration(token)))?.status).toBe(403)
   expect(
-    await apiGuard(local, token, undefined, { allowLocalHttp: true })
+    await apiGuard(local, clientConfiguration(token), undefined, {
+      allowLocalHttp: true
+    })
   ).toBeUndefined()
 })
 
@@ -266,4 +280,162 @@ it('production cannot enable the local HTTP exception', async () => {
     Object.assign(process.env, { NODE_ENV: previous })
     delete process.env.API_ALLOW_LOCAL_HTTP
   }
+})
+
+for (const platform of ['next', 'edge'] as const) {
+  it(`${platform}: scopes, client database restrictions and fixed handler policies are enforced`, async () => {
+    const clients = [
+      {
+        id: 'schema-client',
+        token: 'schema-test-token',
+        role: 'schema-reader',
+        scopes: ['schema:read'],
+        databases: ['game']
+      },
+      {
+        id: 'chat-client',
+        token: 'chat-test-token',
+        role: 'ai-user',
+        scopes: ['chat:create', 'jobs:read'],
+        databases: ['demo']
+      },
+      {
+        id: 'other-client',
+        token: 'other-test-token',
+        role: 'schema-reader',
+        scopes: ['schema:read'],
+        databases: ['other']
+      }
+    ]
+    process.env.API_CLIENTS = JSON.stringify(clients)
+    process.env.DATABASE_URL = 'mysql://test:password@localhost/'
+    process.env.STATEMENT_ALLOWED_DATABASES = 'game,demo'
+    const execute = jest.fn().mockResolvedValue([])
+    connect.mockReturnValue({ execute })
+    const handler = (name: string, method: string) =>
+      platform === 'edge'
+        ? edgeHandler(name === 'jobs' ? 'job-status' : name)
+        : require(`../app/api/${name}/route`)[method]
+    const request = (name: string, credential: string, database?: string) =>
+      new Request(`https://example.test/api/${name}`, {
+        method: database === undefined ? 'GET' : 'POST',
+        headers: {
+          authorization: `Bearer ${credential}`,
+          'x-client-id': 'schema-client',
+          'x-role': 'operator'
+        },
+        ...(database === undefined
+          ? {}
+          : {
+              body: JSON.stringify({
+                database,
+                question: 'demo',
+                sql: 'SELECT 1'
+              })
+            })
+      })
+    const schema = handler('schema', 'GET')
+    const response = await schema(request('schema', 'schema-test-token'))
+    expect(response.status).toBe(200)
+    expect(
+      (await response.json()).data.map((db: { name: string }) => db.name)
+    ).toEqual(['game'])
+    expect(execute.mock.calls.every(([, params]) => params[0] === 'game')).toBe(
+      true
+    )
+    execute.mockClear()
+    expect((await schema(request('schema', 'other-test-token'))).status).toBe(
+      403
+    )
+    expect((await schema(request('schema', 'chat-test-token'))).status).toBe(
+      403
+    )
+    // Forging the request URL cannot bypass the handler's explicit endpoint policy.
+    expect((await schema(request('jobs', 'chat-test-token'))).status).toBe(403)
+    expect(execute).not.toHaveBeenCalled()
+    const chat = handler('chat2data', 'POST')
+    expect(
+      (await chat(request('chat2data', 'schema-test-token', 'game'))).status
+    ).toBe(403)
+    const foreign = request('chat2data', 'chat-test-token', 'game')
+    const json = jest.spyOn(foreign, 'json')
+    expect((await chat(foreign)).status).toBe(403)
+    expect(json).not.toHaveBeenCalled()
+    expect(
+      (await chat(request('chat2data', 'chat-test-token', 'demo'))).status
+    ).toBe(200)
+    expect(
+      (
+        await handler(
+          'refine-sql',
+          'POST'
+        )(request('refine-sql', 'chat-test-token', 'demo'))
+      ).status
+    ).toBe(403)
+    const jobs = handler('jobs', 'GET')
+    expect(
+      (await jobs(request('jobs?job_id=mock-chat2data', 'chat-test-token')))
+        .status
+    ).toBe(200)
+    expect(
+      (await jobs(request('jobs?job_id=mock-refine-sql', 'chat-test-token')))
+        .status
+    ).toBe(403)
+  })
+}
+
+it('rejects malformed policy, duplicate client identities/tokens, role escalation and legacy secrets', async () => {
+  const [client] = JSON.parse(clientConfiguration(token))
+  const request = () =>
+    new Request('https://example.test/api/schema', {
+      headers: { authorization: `Bearer ${token}` }
+    })
+  const invalid = [
+    undefined,
+    '',
+    token,
+    '[]',
+    '{}',
+    '{',
+    JSON.stringify([client, client]),
+    JSON.stringify([client, { ...client, id: 'another' }]),
+    JSON.stringify([{ ...client, role: 'admin' }]),
+    JSON.stringify([
+      { ...client, role: 'schema-reader', scopes: ['chat:create'] }
+    ]),
+    JSON.stringify([{ ...client, scopes: ['*'] }]),
+    JSON.stringify([{ ...client, databases: ['*'] }]),
+    JSON.stringify([{ ...client, databases: [] }]),
+    JSON.stringify([{ ...client, databases: ['mysql'] }])
+  ]
+  for (const policy of invalid)
+    expect((await apiGuard(request(), policy))?.status).toBe(401)
+  process.env.API_TOKEN = token
+  process.env.STATEMENT_API_TOKEN = token
+  delete process.env.API_CLIENTS
+  try {
+    expect(
+      (await require('../app/api/schema/route').GET(request())).status
+    ).toBe(401)
+    expect((await edgeHandler('schema')(request())).status).toBe(401)
+  } finally {
+    delete process.env.API_TOKEN
+    delete process.env.STATEMENT_API_TOKEN
+  }
+})
+
+it('unknown endpoints deny even a fully scoped operator', async () => {
+  const request = new Request('https://example.test/api/future', {
+    headers: { authorization: `Bearer ${token}` }
+  })
+  expect((await require('../middleware').middleware(request)).status).toBe(403)
+  expect(
+    (
+      await edgeHandler('api-auth')(request, {
+        next: () => {
+          throw new Error('must not dispatch')
+        }
+      })
+    ).status
+  ).toBe(403)
 })

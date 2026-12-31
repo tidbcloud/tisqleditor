@@ -4,8 +4,7 @@ import { apiGuard } from '../../shared/api-security.ts'
 export default async (request: Request, context: Context) => {
   const denied = await apiGuard(
     request,
-    Netlify.env.get('TIDBCLOUD_API_TOKEN') ??
-      Netlify.env.get('STATEMENT_API_TOKEN'),
+    Netlify.env.get('TIDBCLOUD_API_CLIENTS'),
     undefined,
     {
       allowLocalHttp:

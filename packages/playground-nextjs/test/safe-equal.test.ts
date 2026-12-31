@@ -13,6 +13,7 @@ import {
   isAwaitExpression
 } from 'typescript'
 import { timingSafeEqualStrings } from '../../../shared/safe-equal'
+import { clientConfiguration } from '../../../shared/test/client-fixture'
 import { apiGuard } from '../../../shared/api-security'
 
 const root = resolve(__dirname, '../../..')
@@ -78,18 +79,18 @@ it('does not permit authentication if a crypto operation fails', async () => {
   const request = new Request('https://example.test/api/hello', {
     headers: { authorization: 'Bearer secret' }
   })
-  await expect(apiGuard(request, 'secret', 'GET')).rejects.toThrow(
-    'test crypto failure'
-  )
+  await expect(
+    apiGuard(request, clientConfiguration('secret'), 'GET')
+  ).rejects.toThrow('test crypto failure')
   Object.defineProperty(globalThis, 'crypto', {
     configurable: true,
     value: {
       subtle: { digest: async () => new ArrayBuffer(0) }
     }
   })
-  await expect(apiGuard(request, 'secret', 'GET')).rejects.toThrow(
-    'Unexpected SHA-256 output'
-  )
+  await expect(
+    apiGuard(request, clientConfiguration('secret'), 'GET')
+  ).rejects.toThrow('Unexpected SHA-256 output')
 })
 
 it('runs guard and comparison in the actual Next.js bundled Edge VM', async () => {
@@ -103,7 +104,7 @@ it('runs guard and comparison in the actual Next.js bundled Edge VM', async () =
       }
     })
       .outputText.replace(/^import[^\n]+\n/gm, '')
-      .replace(/export async function/g, 'async function')
+      .replace(/export (async )?function/g, '$1function')
   runtime.evaluate(
     plainScript('shared/safe-equal.ts') +
       '\n' +
@@ -115,8 +116,8 @@ it('runs guard and comparison in the actual Next.js bundled Edge VM', async () =
       digest: typeof crypto.subtle.digest,
       matched: await timingSafeEqualStrings('same', 'same'),
       mismatch: await timingSafeEqualStrings('same', 'same-prefix-other'),
-      allowed: (await apiGuard(request('Bearer secret'), 'secret', 'GET')) === undefined,
-      denied: (await apiGuard(request('Bearer wrong'), 'secret', 'GET')).status,
+      allowed: (await apiGuard(request('Bearer secret'), ${JSON.stringify(clientConfiguration('secret'))}, 'GET')) === undefined,
+      denied: (await apiGuard(request('Bearer wrong'), ${JSON.stringify(clientConfiguration('secret'))}, 'GET')).status,
       unconfigured: (await apiGuard(request('Bearer undefined'), undefined, 'GET')).status
     };
   })()`)

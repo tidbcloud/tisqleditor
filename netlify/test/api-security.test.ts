@@ -1,6 +1,6 @@
 import { timingSafeEqualStrings } from '../../shared/safe-equal.ts'
 import { apiGuard } from '../../shared/api-security.ts'
-import { statementAuthorized } from '../../shared/statement-security.ts'
+import { clientConfiguration } from '../../shared/test/client-fixture.ts'
 
 const assert = (condition: unknown) => {
   if (!condition) throw new Error('Assertion failed')
@@ -40,7 +40,11 @@ Deno.test(
       'bearer secret',
       'Basic secret'
     ]) {
-      const response = await apiGuard(request(value), 'secret', 'GET')
+      const response = await apiGuard(
+        request(value),
+        clientConfiguration('secret'),
+        'GET'
+      )
       assert(response?.status === 401)
       assert(response?.headers.get('www-authenticate') === 'Bearer')
       assert(response?.headers.get('cache-control') === 'no-store')
@@ -50,11 +54,15 @@ Deno.test(
         (await apiGuard(request('Bearer undefined'), token))?.status === 401
       )
     assert(
-      (await apiGuard(request('Bearer secret'), 'secret', 'GET')) === undefined
+      (await apiGuard(
+        request('Bearer secret'),
+        clientConfiguration('secret'),
+        'GET'
+      )) === undefined
     )
     const method = await apiGuard(
       request('Bearer secret', 'POST'),
-      'secret',
+      clientConfiguration('secret'),
       'GET'
     )
     assert(method?.status === 405)
@@ -63,18 +71,53 @@ Deno.test(
 )
 
 Deno.test(
-  'the legacy statement helper shares the same awaited credential comparison',
+  'client scopes and database grants are enforced in Deno',
   async () => {
-    assert(await statementAuthorized(request('Bearer secret'), 'secret'))
-    for (const value of [
-      undefined,
-      'Bearer wrong',
-      'Bearer secret-longer',
-      'Bearer secre'
-    ]) {
-      assert(!(await statementAuthorized(request(value), 'secret')))
+    const policy = JSON.stringify([
+      {
+        id: 'reader',
+        token: 'test-reader',
+        role: 'schema-reader',
+        scopes: ['schema:read'],
+        databases: ['game']
+      }
+    ])
+    const req = new Request('https://example.test/api/schema', {
+      headers: { authorization: 'Bearer test-reader' }
+    })
+    assert((await apiGuard(req, policy)) === undefined)
+    assert(
+      (
+        await apiGuard(
+          new Request('https://example.test/api/jobs', {
+            headers: { authorization: 'Bearer test-reader' }
+          }),
+          policy
+        )
+      )?.status === 403
+    )
+    const aiPolicy = JSON.stringify([
+      {
+        id: 'ai',
+        token: 'test-ai',
+        role: 'ai-user',
+        scopes: ['chat:create'],
+        databases: ['game']
+      }
+    ])
+    for (const [database, status] of [
+      ['other', 403],
+      ['game', undefined]
+    ] as const) {
+      const result = await apiGuard(
+        new Request('https://example.test/api/chat2data', {
+          method: 'POST',
+          headers: { authorization: 'Bearer test-ai' },
+          body: JSON.stringify({ database, question: 'demo' })
+        }),
+        aiPolicy
+      )
+      assert(result?.status === status)
     }
-    for (const token of [undefined, '', '  '])
-      assert(!(await statementAuthorized(request('Bearer undefined'), token)))
   }
 )

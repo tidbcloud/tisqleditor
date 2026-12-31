@@ -1,3 +1,4 @@
+import { clientConfiguration } from '../../shared/test/client-fixture.ts'
 import schema from '../edge-functions/schema.ts'
 
 const assert = (condition: unknown, message = 'Assertion failed') => {
@@ -23,7 +24,7 @@ async function run(
 }
 
 const environment = {
-  TIDBCLOUD_API_TOKEN: 'test-api-token',
+  TIDBCLOUD_API_CLIENTS: clientConfiguration('test-api-token'),
   TIDBCLOUD_DATABASE_URL:
     'mysql://test-user:test-password@gateway.example.com/',
   TIDBCLOUD_STATEMENT_ALLOWED_DATABASES: 'game'

@@ -1,4 +1,4 @@
-import { apiGuard } from '../../shared/api-security.ts'
+import { apiGuard, authorizedDatabases } from '../../shared/api-security.ts'
 // @deno-types="../vendor/tidbcloud-serverless-0.2.0/index.d.ts"
 import { connect } from '@tidbcloud/serverless'
 import { statementConfiguration } from '../../shared/statement-security.ts'
@@ -7,10 +7,10 @@ import { readSchema } from '../../shared/schema.ts'
 export default async (req: Request) => {
   const denied = await apiGuard(
     req,
-    Netlify.env.get('TIDBCLOUD_API_TOKEN') ??
-      Netlify.env.get('STATEMENT_API_TOKEN'),
+    Netlify.env.get('TIDBCLOUD_API_CLIENTS'),
     'GET',
     {
+      endpoint: 'schema',
       allowLocalHttp:
         Netlify.env.get('CONTEXT') === 'dev' &&
         Netlify.env.get('API_ALLOW_LOCAL_HTTP') === 'true',
@@ -34,6 +34,13 @@ export default async (req: Request) => {
         data: {}
       },
       { status: 503 }
+    )
+  }
+  configuration.databases = authorizedDatabases(req, configuration.databases)
+  if (!configuration.databases.length) {
+    return Response.json(
+      { code: 403, message: 'Forbidden', data: {} },
+      { status: 403, headers: { 'cache-control': 'no-store' } }
     )
   }
   try {
