@@ -47,6 +47,11 @@ export function isUnifiedMergeViewActive(state: EditorState) {
   return false
 }
 
+/**
+ * Show the AI prompt input. `defPrompt` is plain text, assigned via input.value;
+ * it is never parsed as HTML. Pass runtime text directly without HTML escaping.
+ * Only the explicitly documented *Element options accept trusted HTML.
+ */
 // this method triggers the AI widget to show.
 // this method can be called by hotkey (default is `Mod-i`), or click some content inside the editor, or from outside of the editor.
 //
@@ -250,7 +255,7 @@ class PromptInputWidget extends WidgetType {
         <span class="cm-ai-prompt-input-icon cm-ai-prompt-input-icon-left">
           ${ICON_PROMPT}
         </span>
-        <input placeholder="${aiWidgetOptions.promptInputPlaceholderNormal ?? PROMPT_PLACEHOLDER_NORMAL}" value="${this.defPrompt}" />
+        <input />
         <button class="cm-ai-prompt-input-icon cm-ai-prompt-input-icon-right">
           ${ICON_SEND}
         </button>
@@ -258,7 +263,7 @@ class PromptInputWidget extends WidgetType {
           ${ICON_CLOSE}
         </button>
       </form>
-      <span class="cm-ai-prompt-input-tips">${aiWidgetOptions.promptInputTipsNormal ?? PROMPT_TIPS_NORMAL}</span>
+      <span class="cm-ai-prompt-input-tips"></span>
       <div class="cm-ai-prompt-input-actions">
         <button id="cm-ai-prompt-btn-accept">Accept</button>
         <button id="cm-ai-prompt-btn-discard">Discard</button>
@@ -270,6 +275,10 @@ class PromptInputWidget extends WidgetType {
     // elements
     const form = root.querySelector('form') as HTMLFormElement
     const input = form.querySelector('input') as HTMLInputElement
+    // Initialize text before the delayed focus or immediate submission; never parse it as HTML.
+    input.value = this.defPrompt
+    input.placeholder =
+      aiWidgetOptions.promptInputPlaceholderNormal ?? PROMPT_PLACEHOLDER_NORMAL
     const leftIcon = form.querySelector(
       'span.cm-ai-prompt-input-icon-left'
     ) as HTMLSpanElement
@@ -283,6 +292,9 @@ class PromptInputWidget extends WidgetType {
     const tips = root.querySelector(
       'span.cm-ai-prompt-input-tips'
     ) as HTMLSpanElement
+
+    tips.textContent =
+      aiWidgetOptions.promptInputTipsNormal ?? PROMPT_TIPS_NORMAL
 
     const actionBtns = root.querySelector(
       'div.cm-ai-prompt-input-actions'
@@ -314,7 +326,7 @@ class PromptInputWidget extends WidgetType {
         PROMPT_PLACEHOLDER_NORMAL
 
       tips.style.display = 'flex'
-      tips.innerText =
+      tips.textContent =
         aiWidgetOptions.promptInputTipsNormal ?? PROMPT_TIPS_NORMAL
 
       actionBtns.style.display = 'none'
@@ -331,7 +343,7 @@ class PromptInputWidget extends WidgetType {
 
       input.value = this.inputPrompt
 
-      tips.innerText =
+      tips.textContent =
         aiWidgetOptions.promptInputTipsRequesting ?? PROMPT_TIPS_REQUESTING
 
       this.status = 'requesting'

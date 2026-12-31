@@ -81,7 +81,7 @@ type AiWidgetOptions = {
   /* hotkey to trigger ai widget, default is 'Mod-i' */
   hotkey?: string
 
-  /* prompt input configuration */
+  /* Plain-text tips and placeholders; never HTML. */
   /* default: 'AI results may be incorrect' */
   promptInputTipsNormal?: string
   /* default: 'Fetching results...' */
@@ -91,13 +91,13 @@ type AiWidgetOptions = {
   /* default: 'Error occurred. Please try to regenerate or input another instruction.' */
   promptInputPlaceholderError?: string
 
-  /* placeholder configuration */
+  /* Trusted HTML only: placeholder elements. */
   /* default: 'Press 'Command + I' or <span>click here</span> to use AI' */
   placeholderEmptyDocElement?: string
   /* default: 'Press 'Command + I' to use AI' */
   placeholderNormalElement?: string
 
-  /* tooltip hint configuration */
+  /* Trusted HTML only: tooltip hint element. */
   /* default: 'Press <code><b>Command</b> + <b>I</b></code> to rewrite SQL by AI' */
   tooltipHintElement?: string
 
@@ -120,7 +120,7 @@ function isPromptInputActive(state: EditorState): boolean
 /* check whether diff view is active */
 function isUnifiedMergeViewActive(state: EditorState): boolean
 
-/* trigger the prompt input widget to show */
+/* Show the prompt input; defPrompt is plain text, never HTML. */
 function activePromptInput(
   view: EditorView,
   defPrompt?: string,
@@ -132,3 +132,24 @@ function activePromptInput(
   pos?: Pos
 ): void
 ```
+
+`activePromptInput` treats `defPrompt` as plain text and assigns it through the
+input's DOM `value` property before the widget automatically focuses. Pass the
+original string directly; HTML escaping would change the visible prompt. This
+also applies to prompt input tips and placeholder strings. In contrast,
+`placeholderEmptyDocElement`, `placeholderNormalElement`, and `tooltipHintElement`
+explicitly accept HTML: use only trusted, application-controlled HTML for those
+options, and never pass raw database errors, backend messages or URL parameters.
+
+## Security upgrade
+
+A patch release is queued through the repository's Changesets release workflow
+for DOM XSS in prompt initialization, including the plain-text placeholder and
+tips options. Downstream applications that populate prompts from database errors,
+AI messages, URL parameters or other runtime text should upgrade to the patched
+release after publication. Until upgraded, avoid passing untrusted runtime text
+as the default prompt, placeholder or tips; reject strings containing quotes or
+angle brackets at those call sites as a temporary restriction. Do not apply that
+restriction to the patched API: it safely displays the original text literally.
+The repository call-site review found only internal calls using empty default
+prompts; external integrations must be reviewed by their owners.

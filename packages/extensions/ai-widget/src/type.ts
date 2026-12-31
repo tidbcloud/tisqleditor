@@ -29,7 +29,10 @@ export type AiWidgetOptions = {
   /* hotkey to trigger ai widget, default is 'Mod-i' */
   hotkey?: string
 
-  /* prompt input configuration */
+  /**
+   * Prompt tips and placeholders are plain text, never HTML.
+   * activePromptInput(view, defPrompt, ...) also treats defPrompt as plain text.
+   */
   /* default: 'AI results may be incorrect' */
   promptInputTipsNormal?: string
   /* default: 'Fetching results...' */
@@ -39,13 +42,13 @@ export type AiWidgetOptions = {
   /* default: 'Error occurred. Please try to regenerate or input another instruction.' */
   promptInputPlaceholderError?: string
 
-  /* placeholder configuration */
+  /* Trusted HTML only: placeholder elements (unlike plain-text defPrompt). */
   /* default: 'Press 'Command + I' or <span>click here</span> to use AI' */
   placeholderEmptyDocElement?: string
   /* default: 'Press 'Command + I' to use AI' */
   placeholderNormalElement?: string
 
-  /* tooltip hint configuration */
+  /* Trusted HTML only: tooltip hint element. */
   /* default: 'Press <code><b>Command</b> + <b>I</b></code> to rewrite SQL by AI' */
   tooltipHintElement?: string
 
