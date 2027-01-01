@@ -97,8 +97,8 @@ export async function auditActor(
 }
 
 const knownMessages = new Set([
-  'Missing database connection URL',
-  'Invalid database connection URL',
+  'Missing database connection settings',
+  'Invalid database connection settings',
   'An explicit database allowlist is required'
 ])
 const errorCodes = new Set([

@@ -58,7 +58,11 @@ for (const [platform, names] of [
 ] as const) {
   describe(platform, () => {
     it.each(names)('%s permits valid authenticated requests', async (name) => {
-      process.env.DATABASE_URL = 'mysql://test:password@localhost/'
+      Object.assign(process.env, {
+        DATABASE_HOST: 'localhost',
+        DATABASE_USER: 'test',
+        DATABASE_PASSWORD: 'synthetic-test-password'
+      })
       process.env.STATEMENT_ALLOWED_DATABASES = 'game'
       connect.mockReturnValue({ execute: jest.fn().mockResolvedValue([]) })
       const method = ['schema', 'jobs', 'job-status', 'hello'].includes(name)
@@ -317,7 +321,11 @@ for (const platform of ['next', 'edge'] as const) {
       }
     ]
     process.env.API_CLIENTS = JSON.stringify(clients)
-    process.env.DATABASE_URL = 'mysql://test:password@localhost/'
+    Object.assign(process.env, {
+      DATABASE_HOST: 'localhost',
+      DATABASE_USER: 'test',
+      DATABASE_PASSWORD: 'synthetic-test-password'
+    })
     process.env.STATEMENT_ALLOWED_DATABASES = 'game,demo'
     const execute = jest.fn().mockResolvedValue([])
     connect.mockReturnValue({ execute })
@@ -451,4 +459,26 @@ it('unknown endpoints deny even a fully scoped operator', async () => {
       })
     ).status
   ).toBe(403)
+})
+
+it('rejects retired credential-bearing URL settings without a fallback', async () => {
+  const previous = process.env.DATABASE_HOST
+  delete process.env.DATABASE_HOST
+  process.env.DATABASE_URL =
+    'mysql://legacy:synthetic-legacy-password@localhost/game'
+  try {
+    const request = () =>
+      new Request('https://example.test/api/schema', {
+        headers: { authorization: `Bearer ${token}` }
+      })
+    expect(
+      (await require('../app/api/schema/route').GET(request())).status
+    ).toBe(503)
+    expect((await edgeHandler('schema')(request())).status).toBe(503)
+    expect(connect).not.toHaveBeenCalled()
+  } finally {
+    if (previous === undefined) delete process.env.DATABASE_HOST
+    else process.env.DATABASE_HOST = previous
+    delete process.env.DATABASE_URL
+  }
 })

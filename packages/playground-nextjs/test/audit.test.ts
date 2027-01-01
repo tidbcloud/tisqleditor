@@ -58,7 +58,11 @@ beforeEach(() => {
     .mockImplementation(async () => Response.json({ result: 0 }))
   output = jest.spyOn(console, 'info').mockImplementation(() => {})
   process.env.API_CLIENTS = clientConfiguration(token)
-  process.env.DATABASE_URL = 'mysql://audit:synthetic-db-password@localhost/'
+  Object.assign(process.env, {
+    DATABASE_HOST: 'localhost',
+    DATABASE_USER: 'audit',
+    DATABASE_PASSWORD: 'synthetic-db-password'
+  })
   process.env.STATEMENT_ALLOWED_DATABASES = 'game'
   delete process.env.API_TRUST_CLIENT_IP_HEADER
   Object.assign(globalThis, {
@@ -159,16 +163,20 @@ for (const platform of ['next', 'edge'] as const) {
     })
     if (platform === 'edge') expect(records()[0].source_ip).toBe('192.0.2.20')
     output.mockClear()
-    process.env.DATABASE_URL = ''
+    process.env.DATABASE_HOST = ''
     expect((await handler(req(), {})).status).toBe(503)
     expect(records()[0]).toMatchObject({
       event: 'config_error',
       status: 503,
-      error_message: 'Missing database connection URL',
+      error_message: 'Missing database connection settings',
       request_id: requestId
     })
     output.mockClear()
-    process.env.DATABASE_URL = 'mysql://audit:synthetic-db-password@localhost/'
+    Object.assign(process.env, {
+      DATABASE_HOST: 'localhost',
+      DATABASE_USER: 'audit',
+      DATABASE_PASSWORD: 'synthetic-db-password'
+    })
     const error = Object.assign(
       new Error(`driver ${token} synthetic-db-password SELECT private_data`),
       { code: 'ECONNREFUSED' }

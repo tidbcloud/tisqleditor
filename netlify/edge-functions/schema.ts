@@ -15,7 +15,13 @@ export default async (req: Request, context?: { ip?: string }) => {
   let configuration: ReturnType<typeof statementConfiguration>
   try {
     configuration = statementConfiguration(
-      Netlify.env.get('TIDBCLOUD_DATABASE_URL'),
+      {
+        host: Netlify.env.get('TIDBCLOUD_DATABASE_HOST'),
+        port: Netlify.env.get('TIDBCLOUD_DATABASE_PORT'),
+        username: Netlify.env.get('TIDBCLOUD_DATABASE_USER'),
+        password: Netlify.env.get('TIDBCLOUD_DATABASE_PASSWORD'),
+        database: Netlify.env.get('TIDBCLOUD_DATABASE_NAME')
+      },
       Netlify.env.get('TIDBCLOUD_STATEMENT_ALLOWED_DATABASES')
     )
   } catch (error) {
@@ -27,7 +33,8 @@ export default async (req: Request, context?: { ip?: string }) => {
     return respond(
       {
         code: 503,
-        message: 'Database URL or database allowlist is missing or invalid',
+        message:
+          'Database settings or database allowlist are missing or invalid',
         data: {}
       },
       { status: 503 }

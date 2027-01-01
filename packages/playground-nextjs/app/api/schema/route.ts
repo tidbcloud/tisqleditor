@@ -14,7 +14,13 @@ export async function GET(req: Request) {
   let configuration: ReturnType<typeof statementConfiguration>
   try {
     configuration = statementConfiguration(
-      process.env.DATABASE_URL,
+      {
+        host: process.env.DATABASE_HOST,
+        port: process.env.DATABASE_PORT,
+        username: process.env.DATABASE_USER,
+        password: process.env.DATABASE_PASSWORD,
+        database: process.env.DATABASE_NAME
+      },
       process.env.STATEMENT_ALLOWED_DATABASES
     )
   } catch (error) {
@@ -26,7 +32,8 @@ export async function GET(req: Request) {
     return respond(
       {
         code: 503,
-        message: 'Database URL or database allowlist is missing or invalid',
+        message:
+          'Database settings or database allowlist are missing or invalid',
         data: {}
       },
       { status: 503 }

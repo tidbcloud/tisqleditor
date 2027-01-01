@@ -34,8 +34,9 @@ const environment = {
   API_AUTH_REDIS_REST_URL: testRate.url,
   API_AUTH_REDIS_REST_TOKEN: testRate.token,
   TIDBCLOUD_API_CLIENTS: clientConfiguration('test-api-token'),
-  TIDBCLOUD_DATABASE_URL:
-    'mysql://test-user:test-password@gateway.example.com/',
+  TIDBCLOUD_DATABASE_HOST: 'gateway.example.com',
+  TIDBCLOUD_DATABASE_USER: 'test-user',
+  TIDBCLOUD_DATABASE_PASSWORD: 'test-password',
   TIDBCLOUD_STATEMENT_ALLOWED_DATABASES: 'game'
 }
 const authenticated = () =>
@@ -119,7 +120,7 @@ Deno.test(
     assert(denied.status === 401)
     const invalid = await run(
       authenticated(),
-      { ...environment, TIDBCLOUD_DATABASE_URL: '' },
+      { ...environment, TIDBCLOUD_DATABASE_HOST: '' },
       unexpected
     )
     assert(invalid.status === 503)

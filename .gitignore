@@ -7,3 +7,9 @@ build
 .DS_Store
 # Private, locally generated API credentials
 .local-credentials/
+
+# Local environment secrets; keep only the reviewed, value-free template.
+.env
+.env.*
+.env*.local
+!.env.example

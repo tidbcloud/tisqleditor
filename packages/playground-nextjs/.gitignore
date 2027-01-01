@@ -36,3 +36,9 @@ yarn-error.log*
 next-env.d.ts
 
 .env
+
+# Local environment secrets; keep only the reviewed, value-free template.
+.env
+.env.*
+.env*.local
+!.env.example

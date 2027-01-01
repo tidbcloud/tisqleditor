@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local environment secrets; keep only the reviewed, value-free template.
+.env
+.env.*
+.env*.local
+!.env.example

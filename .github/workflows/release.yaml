@@ -29,6 +29,8 @@ jobs:
         with:
           node-version: '20'
           cache: pnpm
+      - name: Check environment-file hygiene
+        run: node --test scripts/env-hygiene.test.mjs
       - name: Install without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build
