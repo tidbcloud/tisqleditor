@@ -1,6 +1,10 @@
 import { timingSafeEqualStrings } from '../../shared/safe-equal.ts'
-import { apiGuard } from '../../shared/api-security.ts'
-import { clientConfiguration } from '../../shared/test/client-fixture.ts'
+import { apiGuard } from './test-auth.ts'
+import {
+  clientConfiguration,
+  credential,
+  fixtureClient
+} from '../../shared/test/client-fixture.ts'
 
 const assert = (condition: unknown) => {
   if (!condition) throw new Error('Assertion failed')
@@ -55,13 +59,13 @@ Deno.test(
       )
     assert(
       (await apiGuard(
-        request('Bearer secret'),
+        request(`Bearer ${credential('secret')}`),
         clientConfiguration('secret'),
         'GET'
       )) === undefined
     )
     const method = await apiGuard(
-      request('Bearer secret', 'POST'),
+      request(`Bearer ${credential('secret')}`, 'POST'),
       clientConfiguration('secret'),
       'GET'
     )
@@ -76,21 +80,21 @@ Deno.test(
     const policy = JSON.stringify([
       {
         id: 'reader',
-        token: 'test-reader',
+        ...fixtureClient('test-reader'),
         role: 'schema-reader',
         scopes: ['schema:read'],
         databases: ['game']
       }
     ])
     const req = new Request('https://example.test/api/schema', {
-      headers: { authorization: 'Bearer test-reader' }
+      headers: { authorization: `Bearer ${credential('test-reader')}` }
     })
     assert((await apiGuard(req, policy)) === undefined)
     assert(
       (
         await apiGuard(
           new Request('https://example.test/api/jobs', {
-            headers: { authorization: 'Bearer test-reader' }
+            headers: { authorization: `Bearer ${credential('test-reader')}` }
           }),
           policy
         )
@@ -99,7 +103,7 @@ Deno.test(
     const aiPolicy = JSON.stringify([
       {
         id: 'ai',
-        token: 'test-ai',
+        ...fixtureClient('test-ai'),
         role: 'ai-user',
         scopes: ['chat:create'],
         databases: ['game']
@@ -112,7 +116,7 @@ Deno.test(
       const result = await apiGuard(
         new Request('https://example.test/api/chat2data', {
           method: 'POST',
-          headers: { authorization: 'Bearer test-ai' },
+          headers: { authorization: `Bearer ${credential('test-ai')}` },
           body: JSON.stringify({ database, question: 'demo' })
         }),
         aiPolicy

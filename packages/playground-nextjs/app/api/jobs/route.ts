@@ -1,20 +1,7 @@
-import {
-  auditContext,
-  auditJson,
-  auditResponse
-} from '../../../../../shared/audit'
-import { apiGuard } from '../../../../../shared/api-security'
+import { nextApiGuard } from '../../../api-auth'
+import { auditJson, auditResponse } from '../../../../../shared/audit'
 export async function GET(req: Request) {
-  auditContext(req, {
-    trustForwardedFor: process.env.API_TRUST_CLIENT_IP_HEADER === 'true'
-  })
-  const denied = await apiGuard(req, process.env.API_CLIENTS, 'GET', {
-    endpoint: 'jobs',
-    allowLocalHttp:
-      process.env.NODE_ENV === 'development' &&
-      process.env.API_ALLOW_LOCAL_HTTP === 'true',
-    trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
-  })
+  const denied = await nextApiGuard(req, 'GET', 'jobs')
   if (denied) return auditResponse(req, denied)
 
   const jobId = new URL(req.url).searchParams.get('job_id')

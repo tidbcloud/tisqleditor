@@ -17,15 +17,26 @@ import {
   isAwaitExpression
 } from 'typescript'
 import { timingSafeEqualStrings } from '../../../shared/safe-equal'
-import { clientConfiguration } from '../../../shared/test/client-fixture'
-import { apiGuard } from '../../../shared/api-security'
+import {
+  clientConfiguration,
+  credential,
+  fixtureClient,
+  testRate
+} from '../../../shared/test/client-fixture'
+import { testApiGuard as apiGuard } from '../../../shared/test/guard-fixture'
 
 const root = resolve(__dirname, '../../..')
 let cryptoDescriptor: PropertyDescriptor | undefined
 beforeEach(() => {
+  process.env.API_AUTH_REDIS_REST_URL = testRate.url
+  process.env.API_AUTH_REDIS_REST_TOKEN = testRate.token
+  jest
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ result: 0 }))
   cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
 })
 afterEach(() => {
+  jest.restoreAllMocks()
   if (cryptoDescriptor)
     Object.defineProperty(globalThis, 'crypto', cryptoDescriptor)
 })
@@ -83,11 +94,11 @@ it('does not permit authentication if a crypto operation fails', async () => {
     }
   })
   const request = new Request('https://example.test/api/hello', {
-    headers: { authorization: 'Bearer secret' }
+    headers: { authorization: `Bearer ${credential('secret')}` }
   })
-  await expect(
-    apiGuard(request, clientConfiguration('secret'), 'GET')
-  ).rejects.toThrow('test crypto failure')
+  expect(
+    await apiGuard(request, clientConfiguration('secret'), 'GET')
+  ).toMatchObject({ status: 503 })
   Object.defineProperty(globalThis, 'crypto', {
     configurable: true,
     value: {
@@ -95,9 +106,9 @@ it('does not permit authentication if a crypto operation fails', async () => {
       subtle: { digest: async () => new ArrayBuffer(0) }
     }
   })
-  await expect(
-    apiGuard(request, clientConfiguration('secret'), 'GET')
-  ).rejects.toThrow('Unexpected SHA-256 output')
+  expect(
+    await apiGuard(request, clientConfiguration('secret'), 'GET')
+  ).toMatchObject({ status: 503 })
 })
 
 it('runs guard and comparison in the actual Next.js bundled Edge VM', async () => {
@@ -113,11 +124,19 @@ it('runs guard and comparison in the actual Next.js bundled Edge VM', async () =
       .outputText.replace(/^import[^\n]+\n/gm, '')
       .replace(/export (async )?function/g, '$1function')
   runtime.evaluate(
-    plainScript('shared/audit.ts') +
+    plainScript('shared/auth-rate-limit.ts').replace(
+      'export const ',
+      'const '
+    ) +
+      '\n' +
+      plainScript('shared/audit.ts') +
       '\n' +
       plainScript('shared/safe-equal.ts') +
       '\n' +
       plainScript('shared/api-security.ts')
+  )
+  runtime.evaluate(
+    `globalThis.fetch = async () => Response.json({ result: 0 })`
   )
   const result = await runtime.evaluate(`(async () => {
     const request = value => new Request('https://example.test/api/hello', { headers: { authorization: value } });
@@ -125,9 +144,9 @@ it('runs guard and comparison in the actual Next.js bundled Edge VM', async () =
       digest: typeof crypto.subtle.digest,
       matched: await timingSafeEqualStrings('same', 'same'),
       mismatch: await timingSafeEqualStrings('same', 'same-prefix-other'),
-      allowed: (await apiGuard(request('Bearer secret'), ${JSON.stringify(clientConfiguration('secret'))}, 'GET')) === undefined,
-      denied: (await apiGuard(request('Bearer wrong'), ${JSON.stringify(clientConfiguration('secret'))}, 'GET')).status,
-      unconfigured: (await apiGuard(request('Bearer undefined'), undefined, 'GET')).status
+      allowed: (await apiGuard(request('Bearer ${credential('secret')}'), ${JSON.stringify(clientConfiguration('secret'))}, 'GET', { rateLimit: ${JSON.stringify(testRate)} })) === undefined,
+      denied: (await apiGuard(request('Bearer wrong'), ${JSON.stringify(clientConfiguration('secret'))}, 'GET', { rateLimit: ${JSON.stringify(testRate)} })).status,
+      unconfigured: (await apiGuard(request('Bearer undefined'), undefined, 'GET', { rateLimit: ${JSON.stringify(testRate)} })).status
     };
   })()`)
   expect(result).toEqual({
@@ -140,7 +159,7 @@ it('runs guard and comparison in the actual Next.js bundled Edge VM', async () =
   })
 })
 
-it('requires every production apiGuard call to be awaited', () => {
+it('requires every production platform authorization call to be awaited', () => {
   const files = (directory: string): string[] =>
     readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory()
@@ -150,7 +169,9 @@ it('requires every production apiGuard call to be awaited', () => {
   const sources = [
     ...files(resolve(root, 'netlify/edge-functions')),
     ...files(resolve(root, 'packages/playground-nextjs/app/api')),
-    resolve(root, 'packages/playground-nextjs/middleware.ts')
+    resolve(root, 'packages/playground-nextjs/middleware.ts'),
+    resolve(root, 'packages/playground-nextjs/api-auth.ts'),
+    resolve(root, 'netlify/api-auth.ts')
   ].filter((file) => file.endsWith('.ts'))
   let calls = 0
   for (const file of sources) {
@@ -164,7 +185,9 @@ it('requires every production apiGuard call to be awaited', () => {
       if (
         isCallExpression(node) &&
         isIdentifier(node.expression) &&
-        node.expression.text === 'apiGuard'
+        ['nextApiGuard', 'netlifyApiGuard', 'platformAuth'].includes(
+          node.expression.text
+        )
       ) {
         calls++
         expect(isAwaitExpression(node.parent)).toBe(true)

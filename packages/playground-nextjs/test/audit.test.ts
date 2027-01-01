@@ -3,13 +3,18 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { transpileModule, ModuleKind } from 'typescript'
-import { apiGuard } from '../../../shared/api-security'
+import { testApiGuard as apiGuard } from '../../../shared/test/guard-fixture'
 import { audit, auditContext, auditError } from '../../../shared/audit'
-import { clientConfiguration } from '../../../shared/test/client-fixture'
+import {
+  clientConfiguration,
+  credential,
+  fixtureClient,
+  testRate
+} from '../../../shared/test/client-fixture'
 
 jest.mock('@tidbcloud/serverless', () => ({ connect: jest.fn() }))
 const { connect } = require('@tidbcloud/serverless')
-const token = 'synthetic-audit-client-secret'
+const token = credential('synthetic-audit-client-secret')
 const requestId = 'b404e962-0daa-4619-a7eb-2d70f0e2fe17'
 let output: jest.SpyInstance
 const records = () => output.mock.calls.map(([line]) => JSON.parse(line))
@@ -46,6 +51,11 @@ function edge(name: string) {
   return exports.default
 }
 beforeEach(() => {
+  process.env.API_AUTH_REDIS_REST_URL = testRate.url
+  process.env.API_AUTH_REDIS_REST_TOKEN = testRate.token
+  jest
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ result: 0 }))
   output = jest.spyOn(console, 'info').mockImplementation(() => {})
   process.env.API_CLIENTS = clientConfiguration(token)
   process.env.DATABASE_URL = 'mysql://audit:synthetic-db-password@localhost/'

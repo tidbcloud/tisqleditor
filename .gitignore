@@ -5,3 +5,5 @@ build
 # Local Netlify folder
 .netlify
 .DS_Store
+# Private, locally generated API credentials
+.local-credentials/

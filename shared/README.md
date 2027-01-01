@@ -1,16 +1,20 @@
-All Next.js and Netlify `/api/*` endpoints require a client-specific `Authorization: Bearer <token>`. Configure the server-only JSON client array in `API_CLIENTS` (Next.js) or `TIDBCLOUD_API_CLIENTS` (Netlify). The former global `API_TOKEN`, `TIDBCLOUD_API_TOKEN`, and `STATEMENT_API_TOKEN` no longer grant access; there is no compatibility fallback. Missing, empty, malformed or ambiguous configuration denies all requests with HTTP 401. Invalid credentials return 401; authenticated callers missing an endpoint scope or database grant receive 403. The shared guard rejects non-HTTPS requests with 403 before reading Authorization. Browser playground calls currently do not supply credentials: configuring clients alone does not enable the UI. An authenticated integration must supply its own client token; never embed server credentials in public frontend environment variables or bundles.
+All Next.js and Netlify `/api/*` endpoints require a client-specific `Authorization: Bearer <key_id>.<secret>`. Configure the server-only JSON client array in `API_CLIENTS` (Next.js) or `TIDBCLOUD_API_CLIENTS` (Netlify). The former global `API_TOKEN`, `TIDBCLOUD_API_TOKEN`, and `STATEMENT_API_TOKEN` no longer grant access; there is no compatibility fallback. Missing, empty, malformed or ambiguous configuration denies all requests with HTTP 401. Invalid credentials return 401; authenticated callers missing an endpoint scope or database grant receive 403. The shared guard rejects non-HTTPS requests with 403 before reading Authorization. Browser playground calls currently do not supply credentials: configuring clients alone does not enable the UI. An authenticated integration must supply its own client token; never embed server credentials in public frontend environment variables or bundles.
 
 ## Clients, roles and resource scopes
 
-Each client array entry must contain all five fields:
+Each client array entry must contain the following fields:
 
-| Field       | Meaning                                                                                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`        | Unique stable client identity, 1–64 ASCII letters, digits, underscores or hyphens. Identity comes from the matching credential, never from a request header.              |
-| `token`     | Unique nonblank bearer secret with no surrounding whitespace; generate at least 32 random bytes in your secret manager. Use a different credential for every integration. |
-| `role`      | One of the role names below; defines the maximum scope set that may be assigned.                                                                                          |
-| `scopes`    | Nonempty explicit array containing only scopes permitted by the role. No implicit role grants or wildcard scopes.                                                         |
-| `databases` | Nonempty explicit array of authorized database names. No wildcard, system databases, or case folding.                                                                     |
+| Field       | Meaning                                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`        | Unique stable client identity, 1–64 ASCII letters, digits, underscores or hyphens. Identity comes from the matching credential, never from a request header. |
+| `owner`     | Stable owner/team identity, with the same character restrictions as `id`.                                                                                    |
+| `tokenHash` | Lowercase 64-hex SHA-256 of the 64-hex secret string. Raw `token` fields are rejected.                                                                       |
+| `issuedAt`  | Required UTC ISO timestamp with milliseconds; not valid before this time.                                                                                    |
+| `expiresAt` | Required UTC ISO timestamp with milliseconds, later than issuance and at most 90 days after it.                                                              |
+| `revokedAt` | Explicit `null` for active keys; any timestamp revokes the key when configuration reaches the instance.                                                      |
+| `role`      | One of the role names below; defines the maximum scope set that may be assigned.                                                                             |
+| `scopes`    | Nonempty explicit array containing only scopes permitted by the role. No implicit role grants or wildcard scopes.                                            |
+| `databases` | Nonempty explicit array of authorized database names. No wildcard, system databases, or case folding.                                                        |
 
 | Role            | Allowed scope ceiling                                   |
 | --------------- | ------------------------------------------------------- |
@@ -33,7 +37,7 @@ An operator credential is not automatically entitled to any database or scope.
 Unknown endpoint policies default to 403; add a server-owned policy before exposing
 a new API. Every handler supplies its own endpoint policy, so a forged URL or
 identity/role header cannot substitute a less privileged policy on direct calls.
-Duplicate identities or tokens, unknown roles/scopes, scope assignments outside the
+Duplicate identities or credential hashes, unknown roles/scopes, scope assignments outside the
 role ceiling and invalid database lists invalidate the entire configuration.
 
 Jobs currently return fixed public demo results, not persisted caller SQL or user
@@ -110,12 +114,14 @@ Store the client array in the deployment secret settings (`API_CLIENTS` for Next
 `TIDBCLOUD_API_CLIENTS` for Netlify). Plan this migration before deploying: old shared
 tokens intentionally stop working. First inventory clients and their minimum scope
 and database grants, provision their credentials, configure the client array, then
-update integrations and redeploy/restart all application instances. Remove the old
+update integrations and redeploy/restart all application instances. Raw token-list configurations are no longer accepted; migrate to hashes and required lifetime fields. Remove the old
 global secret variables; they are no longer consulted.
 
-To rotate one client, replace only that entry's token and update its integration
-through the secret store. To revoke a client, remove its entry and redeploy/restart
-all instances. To revoke everyone, set the client array to `[]` (or unset it), then
+To rotate, generate a new key ID/secret with the same owner and minimum grants,
+update the integration, then set the old record's revokedAt or remove it.
+Both keys may be explicitly present only for a bounded overlap ending at the old
+key's expiry/revocation. There is no implicit fallback to another secret source.
+To revoke a client, set revokedAt or remove its entry and redeploy/restart all instances. To revoke everyone, set the client array to `[]` (or unset it), then
 redeploy/restart all instances. There is no fallback to a legacy credential.
 Revocation takes effect when each running instance receives the updated config;
 use the gateway to block a compromised client during rollout if immediate blocking
@@ -201,3 +207,96 @@ Validation and deployment acceptance:
 - This repository change does not deploy or have access to the hosted log viewer,
   drain settings or retention policies. Hosted ingestion remains an operator
   acceptance step; do not claim the production blind spot closed until it passes.
+
+## Credential lifetime and shared anti-guessing protection
+
+The current policy supersedes the former raw-token client list. A credential is
+`key_id.secret`: key_id is the configured `id` (public lookup metadata), and secret
+is exactly 32 random bytes encoded as 64 lowercase hexadecimal characters. Only
+SHA-256(secret's hex text) is stored in `tokenHash`. The guard looks up the public
+ID, hashes the secret, and compares fixed-size hashes through the existing shared
+comparison primitive; unknown IDs also perform the comparison with a dummy hash.
+The record must have owner, issuedAt, expiresAt, and revokedAt fields. Missing,
+malformed, duplicate, plaintext or overlong-lifetime records invalidate the policy.
+Expired, not-yet-valid and revoked keys receive the same 401 as wrong credentials.
+Audit records include `key_id` for known key lookups; this routing field alone is
+not proof of authentication. `client_id` is set only after successful validation.
+
+The encoded length enforces 32 bytes of secret material; software cannot prove
+that an operator chose it randomly by inspecting its hash. Use the supplied
+cryptographic generator (or your secret manager), never a padded password. For
+example, create a policy file containing id, owner, role, scopes and databases,
+create a private `.local-credentials/` directory, then run:
+
+```sh
+node scripts/create-api-client.mjs policy.json .local-credentials/client.json 24
+```
+
+The generator creates a fresh 32-byte random secret, defaults to a 24-hour lifetime,
+refuses lifetimes over 90 days, and writes a new mode-0600 file without printing or
+overwriting a credential. The output contains `credential` for the integration and
+`client` for the server-side client array. Move the credential to its secret store,
+configure only the client record in API_CLIENTS/TIDBCLOUD_API_CLIENTS, then securely
+remove the local file. The ignored directory must never be committed. The server
+still validates role ceilings and resource grants, even for generated records.
+
+All handlers and gateways now use platform adapters (`nextApiGuard` or
+`netlifyApiGuard`) feeding one `platformAuth` and `apiGuard`. They have one place per
+platform for environment reads; no handler contains a token comparison or legacy
+secret fallback. The existing independent schema:read scope and intersection with
+the deployment's explicit database allowlist remain mandatory. Use demo databases
+and read-only DB credentials; never configure a whole operational cluster as the
+playground allowlist.
+
+Set the following server-only variables on **both** deployments:
+
+- `API_AUTH_REDIS_REST_URL`: writable Redis REST HTTPS origin supporting atomic
+  Redis EVAL ([Upstash-compatible POST JSON command API](https://upstash.com/docs/redis/features/restapi#post-command-in-body)).
+- `API_AUTH_REDIS_REST_TOKEN`: a dedicated least-privilege service credential that
+  can execute the limiter's script and key operations. Never use a read-only token.
+- `API_AUTH_RATE_NAMESPACE`: same namespace for deployments that must share a
+  budget (default tisqleditor-auth-v1); separate staging from production.
+
+No shared store is provisioned by a source-code edit. Missing configuration,
+network timeout (1.5 seconds), refused/redirected requests, invalid responses or
+failed successful-attempt release return 503, never a bypass to authentication.
+The adapter uses HTTPS, no redirects and no caching. It does not send caller
+credentials, IP strings, SQL, database URLs or schema content to Redis: keys contain
+SHA-256 digests of the source and bounded Authorization header plus a namespace.
+The Redis service credential is sent only in its Authorization header.
+
+The Lua script uses Redis server time and a single atomic EVAL over an IP bucket
+and an IP+credential-fingerprint bucket. It reserves an attempt **before** checking
+the credential, so parallel requests cannot all pass an uncounted failure window.
+A successful check releases only its own reservation, not other failures; unsuccessful
+checks retain theirs. The pair budget is 5 and IP budget 20 per fixed 15-minute
+window. Reaching a budget delays subsequent attempts by 1 second, doubling on each
+additional attempt after the cooldown, capped at 300 seconds. The current reserved
+attempt may finish; blocked requests return 429 with Retry-After and do not extend
+the block. Counters expire after the fixed window. This bounds rotating-token and
+concurrent guessing across cold starts, instances and endpoint paths; there is no
+process-memory counter. Every valid request checks lifetime and revocation again,
+including the handler check after middleware. Successful requests make two store
+calls per guard (reserve/release); this is an explicit availability/latency tradeoff.
+
+Netlify uses the platform client IP. Next.js must be behind a gateway that strips
+forged X-Forwarded-For before enabling API_TRUST_CLIENT_IP_HEADER; otherwise no
+header is trusted and callers share a conservative unattributed-source bucket.
+Do not trust client-provided IPs merely to avoid throttling. Per-source limits do
+not prevent a distributed botnet or a malicious holder of a valid key; apply edge
+rate limits and monitor the audit stream as well. Bearer credentials remain
+replayable while active if stolen; HTTPS, short expiry and per-key revocation reduce
+exposure, but this change does not implement per-request nonce/proof-of-possession.
+Client policy revocations currently propagate through deployment configuration;
+a centralized live credential registry is a future migration, not claimed here.
+
+Tests: run the normal Jest/API suites and TypeScript checks. `pnpm test:auth-redis`
+requires local redis-server and redis-cli; it starts an isolated temporary Unix
+socket with no TCP port/persistence, runs the actual Lua against Redis, and verifies
+cross-instance state, rotation-resistant budgets, concurrency, cooldown and shared
+hello/jobs rejection. `node --test scripts/create-api-client.test.mjs` checks random
+key generation and stored hashes. Deno tests use an isolated test REST adapter;
+they do not contact a real external store. Before production acceptance, configure
+the shared writable Redis service, migrate client records/integrations, verify
+401/429/Retry-After and expired/revoked keys from both deployments, and verify
+503 during a staging-only store outage. Never disable the guard to restore access.

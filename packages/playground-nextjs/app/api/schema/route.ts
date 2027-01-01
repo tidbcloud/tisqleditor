@@ -1,25 +1,14 @@
-import { audit, auditContext, auditResponse } from '../../../../../shared/audit'
-import {
-  apiGuard,
-  authorizedDatabases
-} from '../../../../../shared/api-security'
+import { nextApiGuard } from '../../../api-auth'
+import { audit, auditResponse } from '../../../../../shared/audit'
+import { authorizedDatabases } from '../../../../../shared/api-security'
 import { connect } from '@tidbcloud/serverless'
 import { statementConfiguration } from '../../../../../shared/statement-security'
 import { readSchema } from '../../../../../shared/schema'
 
 export async function GET(req: Request) {
-  auditContext(req, {
-    trustForwardedFor: process.env.API_TRUST_CLIENT_IP_HEADER === 'true'
-  })
   const respond = (...args: Parameters<typeof Response.json>) =>
     auditResponse(req, Response.json(...args))
-  const denied = await apiGuard(req, process.env.API_CLIENTS, 'GET', {
-    endpoint: 'schema',
-    allowLocalHttp:
-      process.env.NODE_ENV === 'development' &&
-      process.env.API_ALLOW_LOCAL_HTTP === 'true',
-    trustForwardedProto: process.env.API_TRUST_FORWARDED_PROTO === 'true'
-  })
+  const denied = await nextApiGuard(req, 'GET', 'schema')
   if (denied) return auditResponse(req, denied)
 
   let configuration: ReturnType<typeof statementConfiguration>

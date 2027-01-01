@@ -1,20 +1,8 @@
-import { apiGuard } from '../../shared/api-security.ts'
+import { netlifyApiGuard } from '../api-auth.ts'
 import type { Config, Context } from '@netlify/edge-functions'
 
-export default async (req: Request, _context: Context) => {
-  const denied = await apiGuard(
-    req,
-    Netlify.env.get('TIDBCLOUD_API_CLIENTS'),
-    'POST',
-    {
-      endpoint: 'chat',
-      allowLocalHttp:
-        Netlify.env.get('CONTEXT') === 'dev' &&
-        Netlify.env.get('API_ALLOW_LOCAL_HTTP') === 'true',
-      trustForwardedProto:
-        Netlify.env.get('API_TRUST_FORWARDED_PROTO') === 'true'
-    }
-  )
+export default async (req: Request, context?: Context) => {
+  const denied = await netlifyApiGuard(req, 'POST', 'chat', context?.ip)
   if (denied) return denied
 
   const body = await req.json().catch(() => null)

@@ -1,20 +1,13 @@
+import { netlifyApiGuard } from '../api-auth.ts'
 import { audit, auditContext, auditRequestHeaders } from '../../shared/audit.ts'
 import type { Config, Context } from '@netlify/edge-functions'
-import { apiGuard } from '../../shared/api-security.ts'
 
 export default async (request: Request, context: Context) => {
-  auditContext(request, { sourceIp: context.ip })
-  const denied = await apiGuard(
+  const denied = await netlifyApiGuard(
     request,
-    Netlify.env.get('TIDBCLOUD_API_CLIENTS'),
     undefined,
-    {
-      allowLocalHttp:
-        Netlify.env.get('CONTEXT') === 'dev' &&
-        Netlify.env.get('API_ALLOW_LOCAL_HTTP') === 'true',
-      trustForwardedProto:
-        Netlify.env.get('API_TRUST_FORWARDED_PROTO') === 'true'
-    }
+    undefined,
+    context.ip
   )
   if (denied) {
     denied.headers.set(

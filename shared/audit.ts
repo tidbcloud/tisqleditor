@@ -14,6 +14,7 @@ type AuditState = {
   started: number
   sourceIp: string | null
   source: 'platform' | 'trusted_proxy' | 'unavailable'
+  keyId?: string
   clientId?: string
   fingerprint?: string
 }
@@ -148,6 +149,8 @@ type AuditFields = {
     | 'schema_config_invalid'
     | 'schema_read_failed'
     | 'downstream_failed'
+    | 'auth_store_unavailable'
+    | 'auth_throttled'
   databases?: readonly string[]
   error?: unknown
 }
@@ -191,6 +194,7 @@ export function audit(
         source_ip: state.sourceIp,
         source_ip_source: state.source,
         user_agent: userAgent,
+        key_id: state.keyId ?? null,
         client_id: state.clientId ?? null,
         token_fingerprint: state.fingerprint ?? null,
         status: fields.status ?? null,

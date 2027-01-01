@@ -3,13 +3,18 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { transpileModule, ModuleKind } from 'typescript'
 import { Parser } from 'node-sql-parser'
-import { clientConfiguration } from '../../../shared/test/client-fixture'
-import { apiGuard } from '../../../shared/api-security'
+import {
+  clientConfiguration,
+  credential,
+  fixtureClient,
+  testRate
+} from '../../../shared/test/client-fixture'
+import { testApiGuard as apiGuard } from '../../../shared/test/guard-fixture'
 
 jest.mock('@tidbcloud/serverless', () => ({ connect: jest.fn() }))
 const { connect } = require('@tidbcloud/serverless')
 const root = resolve(__dirname, '../../..')
-const token = 'private-test-token'
+const token = credential('private-test-token')
 const nextRoutes = ['schema', 'jobs', 'chat2data', 'refine-sql']
 const edgeRoutes = ['schema', 'job-status', 'chat2data', 'refine-sql', 'hello']
 
@@ -28,6 +33,11 @@ function edgeHandler(name: string) {
 }
 
 beforeEach(() => {
+  process.env.API_AUTH_REDIS_REST_URL = testRate.url
+  process.env.API_AUTH_REDIS_REST_TOKEN = testRate.token
+  jest
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ result: 0 }))
   jest.clearAllMocks()
   process.env.API_CLIENTS = clientConfiguration(token)
   delete process.env.STATEMENT_API_TOKEN
@@ -39,6 +49,8 @@ beforeEach(() => {
     }
   })
 })
+
+afterEach(() => jest.restoreAllMocks())
 
 for (const [platform, names] of [
   ['next', nextRoutes],
@@ -286,22 +298,19 @@ for (const platform of ['next', 'edge'] as const) {
   it(`${platform}: scopes, client database restrictions and fixed handler policies are enforced`, async () => {
     const clients = [
       {
-        id: 'schema-client',
-        token: 'schema-test-token',
+        ...fixtureClient('schema-test-token'),
         role: 'schema-reader',
         scopes: ['schema:read'],
         databases: ['game']
       },
       {
-        id: 'chat-client',
-        token: 'chat-test-token',
+        ...fixtureClient('chat-test-token'),
         role: 'ai-user',
         scopes: ['chat:create', 'jobs:read'],
         databases: ['demo']
       },
       {
-        id: 'other-client',
-        token: 'other-test-token',
+        ...fixtureClient('other-test-token'),
         role: 'schema-reader',
         scopes: ['schema:read'],
         databases: ['other']
@@ -316,11 +325,15 @@ for (const platform of ['next', 'edge'] as const) {
       platform === 'edge'
         ? edgeHandler(name === 'jobs' ? 'job-status' : name)
         : require(`../app/api/${name}/route`)[method]
-    const request = (name: string, credential: string, database?: string) =>
+    const request = (
+      name: string,
+      credentialValue: string,
+      database?: string
+    ) =>
       new Request(`https://example.test/api/${name}`, {
         method: database === undefined ? 'GET' : 'POST',
         headers: {
-          authorization: `Bearer ${credential}`,
+          authorization: `Bearer ${credential(credentialValue)}`,
           'x-client-id': 'schema-client',
           'x-role': 'operator'
         },

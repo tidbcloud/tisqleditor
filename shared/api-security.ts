@@ -1,3 +1,8 @@
+import {
+  reserveAuthAttempt,
+  sha256Text,
+  type AuthRateConfig
+} from './auth-rate-limit.ts'
 import { audit, auditActor, auditContext } from './audit.ts'
 import { timingSafeEqualStrings } from './safe-equal.ts'
 
@@ -21,12 +26,22 @@ const rolePermissions = {
 } as const
 export type Client = {
   id: string
-  token: string
+  owner: string
+  tokenHash: string
+  issuedAt: string
+  expiresAt: string
+  revokedAt: string | null
   role: keyof typeof rolePermissions
   scopes: Permission[]
   databases: string[]
 }
 const principals = new WeakMap<Request, Client>()
+
+const validDate = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) &&
+  Number.isFinite(Date.parse(value)) &&
+  new Date(value).toISOString() === value
 
 function clientsFrom(configuration: string | undefined): Client[] {
   try {
@@ -40,10 +55,18 @@ function clientsFrom(configuration: string | undefined): Client[] {
         typeof client.id !== 'string' ||
         !/^[a-zA-Z0-9_-]{1,64}$/.test(client.id) ||
         ids.has(client.id) ||
-        typeof client.token !== 'string' ||
-        !client.token.trim() ||
-        client.token !== client.token.trim() ||
-        tokens.has(client.token) ||
+        typeof client.owner !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(client.owner) ||
+        'token' in client ||
+        typeof client.tokenHash !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(client.tokenHash) ||
+        tokens.has(client.tokenHash) ||
+        !validDate(client.issuedAt) ||
+        !validDate(client.expiresAt) ||
+        Date.parse(client.expiresAt) <= Date.parse(client.issuedAt) ||
+        Date.parse(client.expiresAt) - Date.parse(client.issuedAt) >
+          90 * 86400000 ||
+        (client.revokedAt !== null && !validDate(client.revokedAt)) ||
         !Object.hasOwn(rolePermissions, client.role) ||
         !Array.isArray(client.scopes) ||
         !client.scopes.length ||
@@ -69,7 +92,7 @@ function clientsFrom(configuration: string | undefined): Client[] {
       )
         return []
       ids.add(client.id)
-      tokens.add(client.token)
+      tokens.add(client.tokenHash)
     }
     return parsed
   } catch {
@@ -122,10 +145,12 @@ export async function apiGuard(
     allowLocalHttp?: boolean
     trustForwardedProto?: boolean
     endpoint?: Endpoint
+    rateLimit?: AuthRateConfig
   } = {}
 ): Promise<Response | undefined> {
   const state = auditContext(request)
   const requestId = state.requestId
+  delete state.keyId
   delete state.clientId
   delete state.fingerprint
   principals.delete(request)
@@ -167,21 +192,68 @@ export async function apiGuard(
   }
   // Reauthenticate each invocation; no caller-controlled identity headers or legacy token fallback.
   const authorization = request.headers.get('authorization') ?? ''
-  let client: Client | undefined
   const clients = clientsFrom(configuration)
-  for (const candidate of clients) {
-    if (
-      await timingSafeEqualStrings(authorization, `Bearer ${candidate.token}`)
-    )
-      client = candidate
+  if (!clients.length) {
+    await auditActor(request, authorization)
+    return reject(401, 'Unauthorized', 'client_config_invalid')
   }
-  await auditActor(request, authorization, client?.id)
-  if (!client)
-    return reject(
-      401,
-      'Unauthorized',
-      clients.length ? 'credentials_rejected' : 'client_config_invalid'
+  let reservation: Awaited<ReturnType<typeof reserveAuthAttempt>>
+  try {
+    reservation = await reserveAuthAttempt(
+      transport.rateLimit,
+      state.sourceIp,
+      authorization
     )
+  } catch {
+    return reject(
+      503,
+      'Authentication service unavailable',
+      'auth_store_unavailable'
+    )
+  }
+  if (reservation.retryAfter) {
+    await auditActor(request, authorization)
+    const response = reject(
+      429,
+      'Too many authentication attempts',
+      'auth_throttled'
+    )
+    response.headers.set('retry-after', String(reservation.retryAfter))
+    return response
+  }
+  // key_id is public routing metadata. Secret must encode exactly 32 random bytes.
+  const parts = /^Bearer ([a-zA-Z0-9_-]{1,64})\.([a-f0-9]{64})$/.exec(
+    authorization
+  )
+  const candidate = parts
+    ? clients.find((item) => item.id === parts[1])
+    : undefined
+  state.keyId = candidate?.id
+  const digest = await sha256Text(parts?.[2] ?? '')
+  const matches = await timingSafeEqualStrings(
+    digest,
+    candidate?.tokenHash ?? '0'.repeat(64)
+  )
+  const now = Date.now()
+  const client =
+    candidate &&
+    matches &&
+    Date.parse(candidate.issuedAt) <= now &&
+    Date.parse(candidate.expiresAt) > now &&
+    candidate.revokedAt === null
+      ? candidate
+      : undefined
+  await auditActor(request, authorization, client?.id)
+  if (!client) return reject(401, 'Unauthorized', 'credentials_rejected')
+  try {
+    await reservation.release()
+  } catch {
+    return reject(
+      503,
+      'Authentication service unavailable',
+      'auth_store_unavailable'
+    )
+  }
   if (method && request.method !== method) {
     const response = reject(405, 'Method not allowed', 'method_mismatch')
     response.headers.set('allow', method)

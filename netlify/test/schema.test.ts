@@ -1,4 +1,8 @@
-import { clientConfiguration } from '../../shared/test/client-fixture.ts'
+import {
+  clientConfiguration,
+  credential,
+  testRate
+} from '../../shared/test/client-fixture.ts'
 import schema from '../edge-functions/schema.ts'
 
 const assert = (condition: unknown, message = 'Assertion failed') => {
@@ -13,7 +17,10 @@ async function run(
   const previousFetch = globalThis.fetch
   const globals = globalThis as typeof globalThis & { Netlify?: unknown }
   const previousNetlify = globals.Netlify
-  globalThis.fetch = fetcher
+  globalThis.fetch = (input, init) =>
+    String(input) === testRate.url
+      ? Promise.resolve(Response.json({ result: 0 }))
+      : fetcher(input, init)
   globals.Netlify = { env: { get: (name: string) => env[name] } }
   try {
     return await schema(request)
@@ -24,6 +31,8 @@ async function run(
 }
 
 const environment = {
+  API_AUTH_REDIS_REST_URL: testRate.url,
+  API_AUTH_REDIS_REST_TOKEN: testRate.token,
   TIDBCLOUD_API_CLIENTS: clientConfiguration('test-api-token'),
   TIDBCLOUD_DATABASE_URL:
     'mysql://test-user:test-password@gateway.example.com/',
@@ -31,7 +40,7 @@ const environment = {
 }
 const authenticated = () =>
   new Request('https://playground.example/api/schema', {
-    headers: { authorization: 'Bearer test-api-token' }
+    headers: { authorization: `Bearer ${credential('test-api-token')}` }
   })
 
 Deno.test(

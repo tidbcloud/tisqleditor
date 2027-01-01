@@ -15,7 +15,8 @@
     "build:playground-nextjs": "pnpm --filter @tidbcloud/tisqleditor-playground-nextjs... run build",
     "build:vue-demo": "pnpm --filter @tidbcloud/tisqleditor-vue-demo... run build",
     "test": "jest",
-    "release": "changeset publish"
+    "release": "changeset publish",
+    "test:auth-redis": "jest --runInBand --testPathIgnorePatterns=netlify/test/ --runTestsByPath scripts/auth-rate-limit.integration.test.ts"
   },
   "keywords": [
     "tidbcloud",
