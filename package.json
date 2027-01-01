@@ -57,5 +57,8 @@
     "node": ">= 20",
     "pnpm": ">= 9"
   },
-  "packageManager": "pnpm@9.5.0"
+  "packageManager": "pnpm@9.5.0",
+  "pnpm": {
+    "onlyBuiltDependencies": []
+  }
 }
